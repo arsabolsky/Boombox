@@ -7,7 +7,20 @@ server. A decision model (TypeSafe Jev) flags anything suspicious, a remediation
 (OpenAI) writes a script to fix it, and a person approves the script on the dashboard
 before the client runs it.
 
-See [docs/README.md](docs/README.md) for how the pieces fit together and who is working on what.
+- [docs/WRITEUP.md](docs/WRITEUP.md): the project write-up: steps we took, design
+  decisions, problems and how we solved them, setup, and references.
+- [docs/README.md](docs/README.md): how the pieces fit together, and who did what.
+
+## Team
+
+| Person | Part |
+|---|---|
+| Aidan McEwan | Database (PostgreSQL) and API support (client ids, per-client queries) |
+| Kade Onines | Linux client (Go) |
+| Andrew Sabolsky | Client API, AI pipeline (Jev + OpenAI), Docker setup, live demo |
+| Ethan Simon | Infrastructure (Proxmox VMs, networking, Docker restarts) |
+| Mateo Vallejo | Windows client (Go) |
+| Xander Whitby | Dashboard API (Go) and website (Vue) |
 
 ## Repository layout
 
@@ -17,12 +30,12 @@ See [docs/README.md](docs/README.md) for how the pieces fit together and who is 
 │   ├── linux            # Go
 │   └── windows          # Go and Python implementations
 ├── server/
-│   ├── client-api/      # Python: what clients talk to, plus the AI (Andrew)
+│   ├── client-api/      # Python: what clients talk to, plus the AI
 │   ├── dashboard-api/   # Go: what the dashboard talks to
 │   └── database/        # PostgreSQL tables
 ├── dashboard/           # Vue website where people approve fixes
 ├── demo/                # Live demo: a reverse shell that Boombox catches and closes
-└── docs/                # How it all fits together, and the task list
+└── docs/                # The write-up, how it all fits together, and diagrams
 ```
 
 ## Getting started

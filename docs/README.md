@@ -1,22 +1,30 @@
 # How Boombox works
 
+The full story of the project (steps, design decisions, problems and fixes, setup, and
+references) is in [WRITEUP.md](WRITEUP.md).
+
 ```mermaid
-flowchart TD
-    A[Client runs osquery] -->|POST /results| B[Client API + Jev: is anything bad?]
-    B -->|yes| C[OpenAI: write a fix script]
-    C --> D[(Database)]
-    D --> E[Dashboard: a person approves or denies]
-    E --> D
-    D -->|GET /poll/remediations| A
+flowchart LR
+    C["Clients<br/>Linux + Windows<br/>osquery"] -- "results" --> CA["Client API :8080<br/>Python"]
+    CA -- "classify rows" --> J["TypeSafe Jev"]
+    CA -- "write a fix" --> O["OpenAI GPT-5"]
+    CA <--> DB[("PostgreSQL")]
+    DA["Dashboard API :8000<br/>Go"] <--> DB
+    WEB["Dashboard :80<br/>Vue + nginx"] --> DA
+    P(["Reviewer"]) -- "approve / edit / deny" --> WEB
+    CA -- "approved scripts" --> C
 ```
 
+More diagrams (one attack start to finish, the AI pipeline, a fix's life, the
+infrastructure) are in [WRITEUP.md](WRITEUP.md#1-what-we-built).
+
 1. A new client registers once (`POST /api/v1/clients`) and gets a `client_id`.
-2. Every few minutes, the client polls for queries to run (`GET /api/v1/poll/queries`).
-3. The client runs the queries and sends back the rows (`POST /api/v1/results`).
+2. Every 10 seconds (by default), the client polls for queries to run (`GET /api/v1/poll/queries`).
+3. The client runs the queries with osquery and sends back the rows (`POST /api/v1/results`).
 4. Jev labels each row benign, suspicious or malicious.
-5. If anything is flagged, OpenAI writes one bash or PowerShell script to fix it, and it's
-   saved in the database as "pending review".
-6. A person approves or denies it on the dashboard.
+5. If anything is flagged, OpenAI writes one bash or PowerShell script to fix the whole
+   attack, and it's saved in the database as "pending review".
+6. A person approves, edits, or denies it on the dashboard.
 7. The client polls for approved fix scripts (`GET /api/v1/poll/remediations`) and runs
    them. Each one is marked executed as it's handed out, so it's only sent once.
 
@@ -24,48 +32,72 @@ The dashboard can also give one client extra queries, which it gets every time i
 
 | Part | Language | Port | Folder | Owner |
 |---|---|---|---|---|
-| Client API | Python | 8080 | `server/client-api` | Andrew |
+| Client API + AI | Python (FastAPI) | 8080 | `server/client-api` | Andrew |
 | Dashboard API | Go | 8000 | `server/dashboard-api` | Xander |
 | Dashboard website | Vue | 80 | `dashboard/` | Xander |
-| Database | PostgreSQL | 5432 | `server/database` | Aiden |
-| Clients | ? | | `client/` | Kade, Mateo |
+| Database | PostgreSQL | 5432 | `server/database` | Aidan |
+| Linux client | Go | | `client/linux` | Kade |
+| Windows client | Go | | `client/windows-client` | Mateo |
+| Infrastructure | Proxmox, Docker, Tailscale | | | Ethan Simon |
+| Live demo | Docker | | `demo/` | Andrew |
 
 The two APIs never call each other. They share the database.
 
 ## Infrastructure
 
-We need three machines: a Linux client, a Windows client, and a Linux server. Ethan decides
-whether they run on his Proxmox (shared over Tailscale) or in the CSRL server room.
+Everything runs on virtual machines on a Proxmox server (`us-heritage-1`), reached over
+Tailscale. The clients only make outgoing requests, so they need no open ports:
 
-## Tasks
+- **Server** (`CYBER-344-Server`, Linux): runs the whole backend with `docker compose up`.
+- **Linux client** (`cyber-344`): runs Kade's client as a systemd service.
+- **Windows client** (`DESKTOP-S3G51BE`): runs Mateo's client as a Windows service (NSSM).
 
-### Linux client - Kade
-- [ ] Learn osquery
-- [ ] Register, then poll for queries: run them and `POST /api/v1/results`
-- [ ] Poll for remediations and run the approved fix scripts
-- [ ] Test the Linux queries in `server/client-api/ingest/queries.py` on a real machine
+## Who did what
 
-### Windows client - Mateo
-- [ ] Same as Kade, for Windows
+**Aidan McEwan: database and API support**
+- Designed the PostgreSQL schema (`server/database/schema.sql`): clients, events,
+  remediations (with their review status), and per-client queries.
+- Planned client authentication with Ethan: each client gets one unique id that acts as
+  its token. Aidan built it into the schema as the `clients` table's UUID `client_id`,
+  which every other table is tied to.
+- Wrote the first remediations API in Python (list, create, approve, deny) and the
+  database functions behind it (`storage/database.py`). Both were later folded into the
+  client API.
+- Added client support to both APIs: client registration and events in the Python API,
+  and per-client queries plus approve/deny in Xander's Go dashboard API
+  (`/api/v1/clients/{client_id}/queries`, `/api/v1/client-queries`), with the matching
+  calls in the dashboard website.
 
-### Client API and AI models - Andrew
-- [x] Client API: register, poll queries, poll remediations, results
-- [x] Decision model (Jev) and remediation model (OpenAI)
-- [x] Save fix scripts to the database for review
-- [ ] Test with real client data
+**Kade Onines: Linux client**
+- Built the Linux client in Go (`client/linux`): runs the server's osquery queries, sends
+  the results, registers when it starts, and runs approved fix scripts.
+- Set it up as a systemd service with restart on failure, and added detailed logging.
+- Wrote the first project task list.
 
-### Database - Aiden
-- [x] PostgreSQL tables: clients, events, remediations, client queries
-- [x] Sample data
+**Andrew Sabolsky: client API, AI pipeline**
+- Set up the repository structure, the documentation, and the task split.
+- Built the client API (`server/client-api`): registration, polling for queries and fix
+  scripts, and receiving results.
+- Built the AI pipeline: TypeSafe Jev to classify every row, OpenAI to write fix scripts,
+  grouping findings into one fix per attack, filtering out Boombox's own traffic,
+  and automatic checks on every script.
+- Merged everyone's parts into one layout, put the whole backend in Docker Compose, and
+  made the dashboard website survive restarts (nginx).
+- Built the live demo (`demo/`).
 
-### Dashboard - Xander
-- [x] Show new fix scripts for review
-- [x] Approve or deny each script
-- [ ] `POST /api/v1/client-queries`: a query is saved as disabled unless the request sends
-      `"enabled": true` (the original Python API defaulted to enabled)
-- [ ] `GET /api/v1/remediations`: include `client_id` in each item
+**Ethan Simon: infrastructure**
+- Set up the Proxmox virtual machines for the server and both clients, and network access
+  for the team.
+- Made every Docker service restart automatically (`restart: unless-stopped`).
+- Fixed the server VM's CPU setting so the dashboard could build there (see the write-up).
 
-### Infrastructure - Ethan
-- [ ] Decide between self-hosting and CSRL
-- [ ] Set up the Linux client, Windows client and Linux server
-- [ ] Give everyone access (Tailscale or another VPN)
+**Mateo Vallejo: Windows client**
+- Built the Windows client in Go (`Windows-client-go`): registration, query and
+  remediation polling with retries and backoff, and running approved fixes as PowerShell.
+- Packaged it as a Windows service with NSSM, with install and uninstall scripts that lock
+  down its folder to administrators.
+
+**Xander Whitby: dashboard**
+- Built the dashboard API in Go (`server/dashboard-api`) on the shared database.
+- Built the Vue dashboard website: review queue, backlog, analytics dashboard, and clients
+  page; approve, deny, and edit fix scripts before they run; client columns everywhere.
