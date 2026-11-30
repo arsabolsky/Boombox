@@ -11,17 +11,6 @@ before the client runs it.
   decisions, problems and how we solved them, setup, and references.
 - [docs/README.md](docs/README.md): how the pieces fit together, and who did what.
 
-## Team
-
-| Person | Part |
-|---|---|
-| Aidan McEwan | Database (PostgreSQL) and API support (client ids, per-client queries) |
-| Kade Onines | Linux client (Go) |
-| Andrew Sabolsky | Client API, AI pipeline (Jev + OpenAI), Docker setup, live demo |
-| Ethan Simon | Infrastructure (Proxmox VMs, networking, Docker restarts) |
-| Mateo Vallejo | Windows client (Go) |
-| Xander Whitby | Dashboard API (Go) and website (Vue) |
-
 ## Repository layout
 
 ```
