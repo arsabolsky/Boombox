@@ -26,12 +26,14 @@ before the client runs it.
 
 ```
 .
-├── client/              # Runs on monitored machines (Linux: Kade, Windows: Mateo)
+├── client/              # Runs on monitored machines
+│   ├── linux            # Go
+│   └── windows          # Go and Python implementations
 ├── server/
-│   ├── client-api/      # Python: what clients talk to, plus the AI (Andrew)
-│   ├── dashboard-api/   # Go: what the dashboard talks to (Xander)
-│   └── database/        # PostgreSQL tables (Aidan)
-├── dashboard/           # Vue website where people approve fixes (Xander)
+│   ├── client-api/      # Python: what clients talk to, plus the AI
+│   ├── dashboard-api/   # Go: what the dashboard talks to
+│   └── database/        # PostgreSQL tables
+├── dashboard/           # Vue website where people approve fixes
 ├── demo/                # Live demo: a reverse shell that Boombox catches and closes
 └── docs/                # The write-up, how it all fits together, and diagrams
 ```

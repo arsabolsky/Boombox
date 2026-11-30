@@ -1,39 +1,28 @@
 # Linux Client
 
-Runs on every monitored Linux host (Kade). A Go program (`client.go`) that:
+Install on every monitored linux host
 
-1. Registers with the client API and keeps the `client_id` it gets back.
-2. Every `QUERY_INTERVAL` seconds, gets the osquery queries to run
-   (`GET /api/v1/poll/queries`), runs them with osquery, and sends the rows
-   (`POST /api/v1/results`).
-3. Gets approved fix scripts (`GET /api/v1/poll/remediations`) and runs them with bash.
+### Installation
+Prerequisites: Golang and OSQueryi  
 
-osquery must be installed on the host (https://osquery.io/downloads).
+For convenience, an install script has been provided that compiles the client, sets configuration variables, and creates, starts, and enables a systemd service for the client. Simply run `bash install.sh` (must run as sudo/root)  
 
-## Build and configure
+To run or install manually:
+* Compile the client with `go build ./...`
+* Copy `.env.example` to `.env` and replace values
+* Run as `./boombox-client`. Note that for most remedations to be effective, the client must be run as root  
 
-```bash
-go build -o boombox-client .
-cp .env.example .env
-```
+If desired, you can later set the client up as a systemd service:
+* Copy `boombox-client` to `/usr/local/sbin/`
+* Copy `.env` to `/etc/boombox/boombox-client.env`
+* Copy `boombox-client.service` to `/etc/systemd/system/`
+* Run `systemctl daemon-reload`
+* Start/Enable the service as `boombox-client`
 
-In `.env`, set `API_HOST` to the server's client API, e.g. `http://<server>:8080`, and
-`OS_VERSION` to the host's OS name (e.g. `Ubuntu 24.04.1 LTS`). The other paths already
-match the server.
+### Source Files
 
-## Run as a service
-
-`boombox-client.service` runs the client as root and restarts it if it stops. Two things
-to know before installing it:
-
-- It expects the program at `/user/sbin/boombox-client` (note "user", not "usr"). Copy the
-  program there, or change `ExecStart` to where you put it.
-- The client reads `.env` from its working directory, and systemd services start in `/`.
-  Put `.env` in `/`, or add a `WorkingDirectory=` line pointing at the folder with `.env`.
-
-```bash
-sudo cp boombox-client.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now boombox-client
-journalctl -u boombox-client -f        # watch its log
-```
+The boombox-client Go module is broken up as follows:  
+* `api.go`: Functions to send requests to the Boombox server API  
+* `http.go`: Utility functions used by `api.go`  
+* `main.go`: Main polling loop, executes queries and remediations  
+* `models.go`: Structs for JSON marshalling and unmarshalling for API interractions
