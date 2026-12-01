@@ -337,11 +337,6 @@ Windows tips, and the automatic checks look for these PowerShell mistakes.
 `/proc` by hand and still failed. *Fix:* reasoning set to low, plus a "keep it short and
 simple, use `pgrep`/`pkill`" rule.
 
-**Smaller issues:** a container left over from an older compose file held port 8000 (fixed
-with `docker compose up --remove-orphans`); iCloud created duplicate files like
-`schema 2.sql` in the repository folder (deleted after checking they were identical); and
-API keys belong only in the git-ignored `.env`, never in `.env.example`.
-
 ---
 
 ## 6. Setup and usage
