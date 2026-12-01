@@ -8,7 +8,7 @@ The website where a person reviews the fix scripts the AI writes (Xander). The c
 | Review | Fix scripts waiting for review: severity, client, the AI's explanation, the LLM judge's opinion, and the script. Edit the script (Modify), then Approve & deploy or Deny. The switch at the top turns on auto-approve: fixes the judge approves run without waiting |
 | Backlog | Every fix that was approved (or approved and already run: "Executed") or denied, and by whom |
 | Dashboard | Alerts over time, by severity and by client, and what the AI cost |
-| Clients | Registered machines with their type (Linux or Windows), when they were last seen, and their pending fixes. Select one to manage its osquery queries (turn on/off, edit, remove, add one from the defaults for its OS or a custom one), disable it (disabled clients are listed last), or write a custom fix script that goes into the Review queue |
+| Clients | Registered machines with their type (Linux or Windows), when they were last seen, and their pending fixes. Select one to manage its osquery queries (turn on/off, edit or rename, remove, add one from the defaults for its OS or a custom one; an edited default becomes custom and gets `_custom` added to its name, so the default can be added back), disable it (disabled clients are listed last), or write a custom remediation script that goes into the Review queue |
 
 `docker compose up --build` from the repo root builds the website and serves it with nginx
 at http://localhost (port 80). nginx also forwards the website's `/api` and `/health` calls to

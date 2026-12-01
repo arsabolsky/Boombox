@@ -450,7 +450,7 @@ export async function saveRemediationScript(
   })
 }
 
-// ----- One fix, queries, custom fix scripts, client status ------------------------
+// ----- One fix, queries, custom remediation scripts, client status ------------------------
 // These need the real API: with demo data there is nothing on a server to change.
 
 const NO_SERVER = 'Not available with demo data: the Boombox API is not reachable.'
@@ -461,7 +461,7 @@ export async function getRemediation(id: number): Promise<Remediation> {
   return tryFetch<Remediation>(`${BASE}/remediations/${id}`)
 }
 
-/** A custom fix script for one client. It starts as pending review. */
+/** A custom remediation script for one client. It starts as pending review. */
 export async function createRemediation(body: NewRemediation): Promise<{ id: number }> {
   if (state.usingMock) throw new Error(NO_SERVER)
   return tryFetch<{ id: number }>(`${BASE}/remediations`, { method: 'POST', body: JSON.stringify(body) })
@@ -510,12 +510,26 @@ export async function setClientStatus(clientId: string, action: 'disable' | 'ena
   return tryFetch<{ client_id: string; status: string }>(`${BASE}/clients/${clientId}/${action}`, { method: 'POST' })
 }
 
-/** Change a query's SQL or turn it on/off. Keeps any other keys in its configuration. */
-export async function updateClientQuery(q: ClientQuery, sql: string, enabled: boolean): Promise<ClientQuery> {
+/**
+ * Change a query's SQL or name, or turn it on/off. Keeps any other keys in its
+ * configuration. Changing a default query's SQL or name makes it a custom query.
+ */
+export async function updateClientQuery(
+  q: ClientQuery,
+  sql: string,
+  enabled: boolean,
+  name: string = q.query_name,
+): Promise<ClientQuery> {
   if (state.usingMock) throw new Error(NO_SERVER)
+  const edited = sql !== (q.query_configuration.query ?? '') || name !== q.query_name
+  const source = edited ? 'custom' : q.query_configuration.source
   return tryFetch<ClientQuery>(`${BASE}/client-queries/${q.query_id}`, {
     method: 'PUT',
-    body: JSON.stringify({ query_configuration: { ...q.query_configuration, query: sql }, enabled }),
+    body: JSON.stringify({
+      query_configuration: { ...q.query_configuration, query: sql, source },
+      enabled,
+      ...(name !== q.query_name ? { query_name: name } : {}),
+    }),
   })
 }
 

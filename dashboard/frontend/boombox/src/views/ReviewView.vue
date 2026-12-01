@@ -50,13 +50,7 @@ async function onSave({ id, script }: { id: number; script: string }) {
       <SummaryCards :items="store.items" />
 
       <label class="auto" :class="{ 'auto--on': store.autoApprove }">
-        <input
-          type="checkbox"
-          :checked="store.autoApprove"
-          :disabled="store.usingMock"
-          @change="changeAutoApprove(($event.target as HTMLInputElement).checked)"
-        />
-        <span>
+        <span class="auto__text">
           <strong>Auto-approve with the LLM judge</strong>
           <span class="auto__hint">
             {{ store.autoApprove
@@ -64,6 +58,15 @@ async function onSave({ id, script }: { id: number; script: string }) {
               : 'Off: every fix waits for you. The judge still gives its opinion on each one.' }}
           </span>
         </span>
+        <!-- A checkbox underneath (keyboard and screen readers), drawn as a switch. -->
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          :checked="store.autoApprove"
+          :disabled="store.usingMock"
+          @change="changeAutoApprove(($event.target as HTMLInputElement).checked)"
+        />
       </label>
 
       <div class="section-head">
@@ -114,8 +117,8 @@ async function onSave({ id, script }: { id: number; script: string }) {
 }
 .auto {
   display: flex;
-  gap: 10px;
-  align-items: flex-start;
+  gap: 16px;
+  align-items: center;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -123,15 +126,49 @@ async function onSave({ id, script }: { id: number; script: string }) {
   cursor: pointer;
   font-size: 0.85rem;
 }
-.auto input {
-  margin-top: 3px;
-  accent-color: var(--accent);
+.switch {
+  appearance: none;
+  flex: none;
+  margin: 0 0 0 auto;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--border);
+  position: relative;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: transform 0.15s ease;
+}
+.switch:checked {
+  background: var(--accent);
+}
+.switch:checked::after {
+  transform: translateX(18px);
+}
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.switch:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 .auto--on {
   border-color: var(--accent);
   box-shadow: inset 0 0 0 1px var(--accent);
 }
-.auto span {
+.auto__text {
   display: flex;
   flex-direction: column;
 }

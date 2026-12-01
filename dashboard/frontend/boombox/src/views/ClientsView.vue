@@ -157,7 +157,7 @@ const typeCounts = computed(() => ({
     </div>
     <p class="footnote">
       Showing {{ rows.length }} of {{ assessed.length }} clients, worst first. Select one to manage its
-      queries, disable it, or write a custom fix script. Disabled clients are listed last.
+      queries, disable it, or write a custom remediation script. Disabled clients are listed last.
     </p>
   </div>
   <ClientPanel :client="selected" @close="selectedId = null" />

@@ -4,7 +4,7 @@
  *   - Disable it (it stops getting queries and fixes) or enable it again.
  *   - Queries: every osquery query this client runs. Turn them on or off, edit, remove,
  *     or add one from the defaults for its OS or a custom one.
- *   - Custom fix script: a script a person writes, which goes into the Review queue
+ *   - Custom remediation script: a script a person writes, which goes into the Review queue
  *     like the AI's.
  */
 import { computed, reactive, ref, watch } from 'vue'
@@ -57,8 +57,9 @@ const defaults = ref<DefaultQuery[]>([])
 const queriesLoading = ref(false)
 const queriesError = ref<string | null>(null)
 
-const editingId = ref<number | null>(null) // the query whose SQL is being edited
+const editingId = ref<number | null>(null) // the query being edited
 const draftSql = ref('')
+const draftName = ref('')
 const savingId = ref<number | null>(null)
 const removingId = ref<number | null>(null) // the query asking "Remove?"
 
@@ -95,13 +96,14 @@ function startEdit(q: ClientQuery) {
   removingId.value = null
   editingId.value = q.query_id
   draftSql.value = q.query_configuration.query ?? ''
+  draftName.value = q.query_name
 }
 
-async function saveQuery(q: ClientQuery, sql: string, enabled: boolean) {
+async function saveQuery(q: ClientQuery, sql: string, enabled: boolean, name = q.query_name) {
   savingId.value = q.query_id
   queriesError.value = null
   try {
-    const updated = await updateClientQuery(q, sql, enabled)
+    const updated = await updateClientQuery(q, sql, enabled, name)
     queries.value = queries.value.map((x) => (x.query_id === q.query_id ? updated : x))
     editingId.value = null
   } catch (e) {
@@ -144,10 +146,39 @@ async function addQuery() {
   }
 }
 
-const sourceOf = (q: ClientQuery) => (q.query_configuration.source === 'default' ? 'Default' : 'Custom')
-const descriptionOf = (q: ClientQuery) => defaults.value.find((d) => d.name === q.query_name)?.description
+// ----- Editing: a changed default becomes a custom query with its own name, so the
+// default can be added back. If its name wasn't changed, "_custom" is added to it.
 
-// ----- Custom fix script -------------------------------------------------------
+const isDefault = (q: ClientQuery) => q.query_configuration.source === 'default'
+
+/** `base`, or `base2`, `base3`, ... if this client already has a query with that name. */
+function freeName(base: string) {
+  if (!taken.value.has(base)) return base
+  let n = 2
+  while (taken.value.has(`${base}${n}`)) n++
+  return `${base}${n}`
+}
+
+/** The name an edit will be saved under. */
+function nameForEdit(q: ClientQuery) {
+  const name = draftName.value.trim()
+  const sqlChanged = draftSql.value.trim() !== (q.query_configuration.query ?? '')
+  return isDefault(q) && sqlChanged && name === q.query_name ? freeName(`${q.query_name}_custom`) : name
+}
+
+/** Another query of this client already has the typed name. */
+const nameTaken = (q: ClientQuery) => draftName.value.trim() !== q.query_name && taken.value.has(draftName.value.trim())
+
+function saveEdit(q: ClientQuery) {
+  saveQuery(q, draftSql.value.trim(), q.enabled, nameForEdit(q))
+}
+
+const sourceOf = (q: ClientQuery) => (q.query_configuration.source === 'default' ? 'Default' : 'Custom')
+// Only an unedited default query gets the catalog's description.
+const descriptionOf = (q: ClientQuery) =>
+  q.query_configuration.source === 'default' ? defaults.value.find((d) => d.name === q.query_name)?.description : undefined
+
+// ----- Custom remediation script -----------------------------------------------
 
 const SEVERITIES: Severity[] = ['critical', 'high', 'medium', 'low']
 const fix = reactive({
@@ -314,19 +345,38 @@ watch(
           </div>
           <p v-if="descriptionOf(q)" class="desc">{{ descriptionOf(q) }}</p>
 
-          <template v-if="editingId === q.query_id">
-            <textarea v-model="draftSql" class="input code" rows="3" spellcheck="false" />
+          <form v-if="editingId === q.query_id" class="form edit-form" @submit.prevent="saveEdit(q)">
+            <label>
+              Name
+              <input v-model="draftName" class="input mono" spellcheck="false" />
+            </label>
+            <p v-if="nameTaken(q)" class="error">This client already has a query with that name.</p>
+            <label>
+              osquery SQL
+              <textarea v-model="draftSql" class="input code" rows="3" spellcheck="false" />
+            </label>
+            <p v-if="isDefault(q)" class="hint">
+              Changing a default makes it a custom query.
+              <template v-if="nameForEdit(q) !== q.query_name">
+                It will be saved as <code>{{ nameForEdit(q) }}</code>, so the default
+                <code>{{ q.query_name }}</code> can be added back.
+              </template>
+              <template v-if="['processes', 'network_connections'].includes(q.query_name) && nameForEdit(q) !== q.query_name">
+                The AI uses the query named <code>{{ q.query_name }}</code> for context, so add the
+                default back too.
+              </template>
+            </p>
             <div class="form-actions">
-              <button class="btn btn--ghost" @click="editingId = null">Cancel</button>
+              <button type="button" class="btn btn--ghost" @click="editingId = null">Cancel</button>
               <button
+                type="submit"
                 class="btn btn--primary"
-                :disabled="!draftSql.trim() || savingId === q.query_id"
-                @click="saveQuery(q, draftSql.trim(), q.enabled)"
+                :disabled="!draftSql.trim() || !draftName.trim() || nameTaken(q) || savingId === q.query_id"
               >
                 {{ savingId === q.query_id ? 'Saving…' : 'Save' }}
               </button>
             </div>
-          </template>
+          </form>
           <template v-else>
             <pre class="code-block"><code>{{ q.query_configuration.query || '(no SQL)' }}</code></pre>
             <div v-if="removingId === q.query_id" class="query__actions">
@@ -344,7 +394,7 @@ watch(
               >
                 {{ q.enabled ? 'Turn off' : 'Turn on' }}
               </button>
-              <button class="link-btn" :disabled="savingId === q.query_id" @click="startEdit(q)">Edit SQL</button>
+              <button class="link-btn" :disabled="savingId === q.query_id" @click="startEdit(q)">Edit</button>
               <button class="link-btn link-btn--danger" :disabled="savingId === q.query_id" @click="removingId = q.query_id">
                 Remove
               </button>
@@ -353,16 +403,16 @@ watch(
         </div>
       </section>
 
-      <!-- Custom fix script -->
+      <!-- Custom remediation script -->
       <section>
         <div class="section-row">
-          <h3 class="label">Custom fix script</h3>
+          <h3 class="label">Custom remediation script</h3>
           <button v-if="!fix.open" class="link-btn" :disabled="store.usingMock" @click="fix.open = true">
             + New script
           </button>
         </div>
         <p class="hint">
-          Write your own {{ isWindows ? 'PowerShell' : 'bash' }} script for this client instead of waiting
+          Write your own {{ isWindows ? 'PowerShell' : 'bash' }} remediation script for this client instead of waiting
           for the AI. It goes into the Review queue like the AI's fixes, and runs on the client's next poll
           once someone approves it.
         </p>
@@ -409,7 +459,7 @@ watch(
 
     <div v-else class="placeholder">
       <div class="placeholder__icon">🖥️</div>
-      <p>Select a client to manage its queries, disable it, or write a custom fix script.</p>
+      <p>Select a client to manage its queries, disable it, or write a custom remediation script.</p>
     </div>
   </aside>
 </template>
@@ -558,6 +608,9 @@ label code,
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+.edit-form {
+  margin-top: 8px;
 }
 .form label {
   display: flex;
