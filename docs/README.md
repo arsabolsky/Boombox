@@ -5,12 +5,11 @@ references) is in [WRITEUP.md](WRITEUP.md).
 
 ```mermaid
 flowchart LR
-    C["Clients<br/>Linux + Windows<br/>osquery"] -- "results" --> CA["Client API :8080<br/>Python"]
+    C["Clients<br/>Linux + Windows<br/>osquery"] -- "results" --> CA["Boombox API :8080<br/>Python"]
     CA -- "classify rows" --> J["TypeSafe Jev"]
-    CA -- "write a fix" --> O["OpenAI GPT-5"]
+    CA -- "write a fix" --> O["OpenAI GPT-6.1 Sol"]
     CA <--> DB[("PostgreSQL")]
-    DA["Dashboard API :8000<br/>Go"] <--> DB
-    WEB["Dashboard :80<br/>Vue + nginx"] --> DA
+    WEB["Dashboard :80<br/>Vue + nginx"] -- "/api" --> CA
     P(["Reviewer"]) -- "approve / edit / deny" --> WEB
     CA -- "approved scripts" --> C
 ```
@@ -28,12 +27,11 @@ infrastructure) are in [WRITEUP.md](WRITEUP.md#1-what-we-built).
 7. The client polls for approved fix scripts (`GET /api/v1/poll/remediations`) and runs
    them. Each one is marked executed as it's handed out, so it's only sent once.
 
-The dashboard can also give one client extra queries, which it gets every time it polls for queries.
+Each client has its own list of queries (it starts with the standard ones for its OS), managed on the dashboard's Clients page.
 
 | Part | Language | Port | Folder | Owner |
 |---|---|---|---|---|
-| Client API + AI | Python (FastAPI) | 8080 | `server/client-api` | Andrew |
-| Dashboard API | Go | 8000 | `server/dashboard-api` | Xander |
+| API + AI (clients and dashboard) | Python (FastAPI) | 8080 | `server/api` | Andrew |
 | Dashboard website | Vue | 80 | `dashboard/` | Xander |
 | Database | PostgreSQL | 5432 | `server/database` | Aidan |
 | Linux client | Go | | `client/linux` | Kade |
@@ -41,7 +39,8 @@ The dashboard can also give one client extra queries, which it gets every time i
 | Infrastructure | Proxmox, Docker, Tailscale | | | Ethan Simon |
 | Live demo | Docker | | `demo/` | Andrew |
 
-The two APIs never call each other. They share the database.
+One API serves both the clients and the dashboard. During CYBER 344 the dashboard had its
+own Go API (Xander); on the `301R` branch its endpoints moved into the Python API.
 
 ## Infrastructure
 
