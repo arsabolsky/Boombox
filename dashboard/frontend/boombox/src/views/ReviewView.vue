@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { approve, deny, saveScript, SEVERITY_RANK, store } from '../store'
+import { computed, ref, watch } from 'vue'
+import { approve, changeAutoApprove, deny, refreshRemediation, saveScript, SEVERITY_RANK, store } from '../store'
 import SummaryCards from '../components/SummaryCards.vue'
 import RemediationList from '../components/RemediationList.vue'
 import RemediationDetail from '../components/RemediationDetail.vue'
 
 const selectedId = ref<number | null>(null)
+// Opening a fix re-reads it, so it shows its current status (someone else may have reviewed it).
+watch(selectedId, (id) => id !== null && refreshRemediation(id))
 
 // Pending fixes, worst severity first, then newest.
 const pending = computed(() =>
@@ -46,6 +48,23 @@ async function onSave({ id, script }: { id: number; script: string }) {
   <div class="grid">
     <section class="left">
       <SummaryCards :items="store.items" />
+
+      <label class="auto" :class="{ 'auto--on': store.autoApprove }">
+        <input
+          type="checkbox"
+          :checked="store.autoApprove"
+          :disabled="store.usingMock"
+          @change="changeAutoApprove(($event.target as HTMLInputElement).checked)"
+        />
+        <span>
+          <strong>Auto-approve with the LLM judge</strong>
+          <span class="auto__hint">
+            {{ store.autoApprove
+              ? 'On: a new AI fix the judge approves (and that passed the automatic checks) runs without waiting for you. Everything else still waits here.'
+              : 'Off: every fix waits for you. The judge still gives its opinion on each one.' }}
+          </span>
+        </span>
+      </label>
 
       <div class="section-head">
         <h2>Awaiting review</h2>
@@ -92,6 +111,33 @@ async function onSave({ id, script }: { id: number; script: string }) {
   flex-direction: column;
   gap: 16px;
   min-width: 0;
+}
+.auto {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.auto input {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.auto--on {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.auto span {
+  display: flex;
+  flex-direction: column;
+}
+.auto__hint {
+  color: var(--muted);
+  font-size: 0.78rem;
 }
 .section-head {
   display: flex;

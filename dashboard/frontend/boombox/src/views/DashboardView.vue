@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { store } from '../store'
-import { checkHealth } from '../api'
+import { checkHealth, getUsage } from '../api'
+import type { UsageSummary } from '../types'
 import { dailyBuckets, duration, median, reviewMs } from '../stats'
+import { isApproved, isReviewed } from '../status'
 import StackedBarChart, { type Series } from '../components/charts/StackedBarChart.vue'
 import HBarChart from '../components/charts/HBarChart.vue'
 import SeverityBadge from '../components/SeverityBadge.vue'
@@ -11,6 +13,27 @@ import { fullTime, timeAgo } from '../time'
 
 const DAY = 86_400_000
 const range = ref<7 | 14 | 30>(14)
+
+// ---- AI cost (estimates from server/api/usage.py) ----------------------------
+const usage = ref<UsageSummary | null>(null)
+const usageError = ref<string | null>(null)
+const PURPOSE: Record<string, string> = {
+  triage: 'Triage (Jev)',
+  fix: 'Write fix (OpenAI)',
+  judge: 'Judge (OpenAI)',
+}
+async function loadUsage() {
+  try {
+    usage.value = await getUsage(range.value)
+    usageError.value = null
+  } catch (e) {
+    usage.value = null
+    usageError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+watch([range, () => store.lastLoaded], loadUsage, { immediate: true })
+const money = (n: number) => (n < 0.01 && n > 0 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`)
+const fixCalls = computed(() => usage.value?.rows.filter((r) => r.purpose === 'fix').reduce((n, r) => n + r.calls, 0) ?? 0)
 
 // ---- API health -----------------------------------------------------------
 const latency = ref<number | null>(null)
@@ -47,11 +70,11 @@ const pendingCritical = computed(
 )
 
 const reviewed = computed(() =>
-  inRange.value.filter((r) => r.status === 'approved' || r.status === 'denied'),
+  inRange.value.filter(isReviewed),
 )
 const approvalRate = computed(() => {
   if (reviewed.value.length === 0) return null
-  return reviewed.value.filter((r) => r.status === 'approved').length / reviewed.value.length
+  return reviewed.value.filter(isApproved).length / reviewed.value.length
 })
 
 const medianDecision = computed(() =>
@@ -106,28 +129,6 @@ const topAlerts = computed(() => {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6)
     .map(([label, value]) => ({ label, value }))
-})
-
-const analysts = computed(() => {
-  const by = new Map<string, { approved: number; denied: number; ms: number[] }>()
-  for (const r of reviewed.value) {
-    const who = r.reviewed_by || 'unknown'
-    const e = by.get(who) ?? { approved: 0, denied: 0, ms: [] }
-    if (r.status === 'approved') e.approved++
-    else e.denied++
-    const ms = reviewMs(r)
-    if (ms !== null) e.ms.push(ms)
-    by.set(who, e)
-  }
-  return [...by.entries()]
-    .map(([name, e]) => ({
-      name,
-      ...e,
-      total: e.approved + e.denied,
-      rate: Math.round((e.approved / (e.approved + e.denied)) * 100),
-      median: median(e.ms),
-    }))
-    .sort((a, b) => b.total - a.total)
 })
 
 // ---- alerts by client ------------------------------------------------------
@@ -207,7 +208,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
       <div class="tile">
         <div class="tile__label">Median time to decide</div>
         <div class="tile__value">{{ medianDecision === null ? '—' : duration(medianDecision) }}</div>
-        <div class="tile__sub">alert created → analyst decision</div>
+        <div class="tile__sub">alert created → decision</div>
       </div>
     </div>
 
@@ -218,6 +219,41 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
           <span class="muted">by current status</span>
         </header>
         <StackedBarChart :data="perDay as unknown as Record<string, unknown>[]" :series="SERIES" label-key="label" />
+      </section>
+
+      <section class="panel panel--wide">
+        <header class="panel__head">
+          <h2>AI cost</h2>
+          <span class="muted">last {{ range }} days · estimates from token counts</span>
+        </header>
+        <p v-if="usageError" class="muted">{{ usageError }}</p>
+        <p v-else-if="!usage || !usage.rows.length" class="muted">No AI calls in this range.</p>
+        <table v-else class="table">
+          <thead>
+            <tr>
+              <th>Step</th>
+              <th>Model</th>
+              <th class="num">Calls</th>
+              <th class="num">Tokens in / out</th>
+              <th class="num">Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="r in usage.rows" :key="r.purpose + r.model">
+              <td>{{ PURPOSE[r.purpose] ?? r.purpose }}</td>
+              <td class="mono">{{ r.model }}</td>
+              <td class="num">{{ r.calls.toLocaleString() }}</td>
+              <td class="num">{{ r.input_tokens.toLocaleString() }} / {{ r.output_tokens.toLocaleString() }}</td>
+              <td class="num">{{ money(r.cost_usd) }}</td>
+            </tr>
+            <tr class="total">
+              <td colspan="4">
+                Total<span v-if="fixCalls" class="muted"> · {{ money(usage.total_cost_usd / fixCalls) }} per fix written, including triage</span>
+              </td>
+              <td class="num">{{ money(usage.total_cost_usd) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <section class="panel panel--wide">
@@ -280,33 +316,6 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
         <HBarChart :rows="topAlerts" empty-text="No alerts in this range." />
       </section>
 
-      <section class="panel panel--wide">
-        <header class="panel__head">
-          <h2>Analyst activity</h2>
-          <span class="muted">reviews in range</span>
-        </header>
-        <table v-if="analysts.length" class="table">
-          <thead>
-            <tr>
-              <th>Analyst</th>
-              <th class="num">Approved</th>
-              <th class="num">Denied</th>
-              <th class="num">Rate</th>
-              <th class="num">Median</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="a in analysts" :key="a.name">
-              <td>{{ a.name }}</td>
-              <td class="num">{{ a.approved }}</td>
-              <td class="num">{{ a.denied }}</td>
-              <td class="num">{{ a.rate }}%</td>
-              <td class="num">{{ a.median === null ? '—' : duration(a.median) }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-else class="muted">No reviews in this range.</p>
-      </section>
     </div>
   </div>
 </template>
@@ -459,5 +468,13 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
   .tiles {
     grid-template-columns: 1fr;
   }
+}
+.total td {
+  font-weight: 600;
+  border-top: 1px solid var(--border);
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 0.8rem;
 }
 </style>

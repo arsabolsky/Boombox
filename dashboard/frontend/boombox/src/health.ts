@@ -7,16 +7,17 @@ import type { Endpoint } from './types'
 export const STALE_AFTER_MS = 5 * 60_000 // no check-in for 5 min → degraded
 export const OFFLINE_AFTER_MS = 15 * 60_000 // no check-in for 15 min → offline
 
-export type Health = 'at_risk' | 'offline' | 'degraded' | 'healthy'
+export type Health = 'at_risk' | 'offline' | 'degraded' | 'healthy' | 'disabled'
 
 /** Worst first — used for sorting and for picking the overall status. */
-export const HEALTH_ORDER: Health[] = ['at_risk', 'offline', 'degraded', 'healthy']
+export const HEALTH_ORDER: Health[] = ['at_risk', 'offline', 'degraded', 'healthy', 'disabled']
 
 export const HEALTH_LABEL: Record<Health, string> = {
   at_risk: 'At risk',
   offline: 'Offline',
   degraded: 'Degraded',
   healthy: 'Healthy',
+  disabled: 'Disabled',
 }
 
 export interface HealthResult {
@@ -27,6 +28,9 @@ export interface HealthResult {
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export function assess(e: Endpoint, now = Date.now()): HealthResult {
+  if (e.status === 'disabled') {
+    return { health: 'disabled', reasons: ['Disabled: gets no new queries or fixes'] }
+  }
   const found: { health: Health; reason: string }[] = []
 
   const seenAgo = e.last_seen ? now - new Date(e.last_seen).getTime() : Infinity

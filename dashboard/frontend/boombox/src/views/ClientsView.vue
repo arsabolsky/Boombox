@@ -3,9 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { store } from '../store'
 import { fullTime, timeAgo } from '../time'
 import { assess, HEALTH_LABEL, HEALTH_ORDER, OFFLINE_AFTER_MS, STALE_AFTER_MS, type Health } from '../health'
+import ClientPanel from '../components/ClientPanel.vue'
 
 const filter = ref<Health | 'all'>('all')
+const typeFilter = ref<'all' | 'linux' | 'windows'>('all')
 const query = ref('')
+const selectedId = ref<string | null>(null)
+// Looked up from the store, so a reload (or a new hand-written fix) updates the panel.
+const selected = computed(() => store.endpoints.find((e) => e.client_id === selectedId.value) ?? null)
 
 // Re-evaluate "last seen" based health every 30s even without a reload.
 const now = ref(Date.now())
@@ -33,15 +38,23 @@ const rows = computed(() => {
   const q = query.value.trim().toLowerCase()
   return assessed.value
     .filter((e) => filter.value === 'all' || e.health === filter.value)
+    .filter((e) => typeFilter.value === 'all' || e.os_type === typeFilter.value)
     .filter((e) => !q || e.hostname.toLowerCase().includes(q) || (e.os ?? '').toLowerCase().includes(q))
 })
 
-const ICON: Record<Health, string> = { at_risk: '✕', offline: '○', degraded: '▲', healthy: '●' }
+const ICON: Record<Health, string> = { at_risk: '✕', offline: '○', degraded: '▲', healthy: '●', disabled: '⏸' }
 const SEVS = ['critical', 'high', 'medium', 'low'] as const
 const mins = (ms: number) => Math.round(ms / 60_000)
+const TYPE_LABEL: Record<string, string> = { linux: 'Linux', windows: 'Windows' }
+const typeLabel = (t: string | null) => (t ? (TYPE_LABEL[t] ?? t) : 'Unknown')
+const typeCounts = computed(() => ({
+  linux: store.endpoints.filter((e) => e.os_type === 'linux').length,
+  windows: store.endpoints.filter((e) => e.os_type === 'windows').length,
+}))
 </script>
 
 <template>
+  <div class="layout">
   <div class="clients">
     <div class="summary">
       <button
@@ -72,6 +85,11 @@ const mins = (ms: number) => Math.round(ms / 60_000)
         placeholder="Search hostname or OS…"
         aria-label="Search clients"
       />
+      <select v-model="typeFilter" class="control control--select" aria-label="Client type">
+        <option value="all">All types</option>
+        <option value="linux">Linux ({{ typeCounts.linux }})</option>
+        <option value="windows">Windows ({{ typeCounts.windows }})</option>
+      </select>
       <span class="muted">
         Degraded after {{ mins(STALE_AFTER_MS) }} min without a check-in, offline after
         {{ mins(OFFLINE_AFTER_MS) }} min. Unresolved high/critical alerts mark a client at risk.
@@ -83,6 +101,7 @@ const mins = (ms: number) => Math.round(ms / 60_000)
     <div v-else class="table">
       <div class="table__head">
         <span>Health</span>
+        <span>Type</span>
         <span>Client</span>
         <span class="col-why">Why</span>
         <span>Open alerts</span>
@@ -94,15 +113,29 @@ const mins = (ms: number) => Math.round(ms / 60_000)
         {{ store.endpoints.length ? 'No clients match these filters.' : 'No clients have registered yet.' }}
       </p>
 
-      <div v-for="e in rows" :key="e.client_id" class="row" :class="`row--${e.health}`">
+      <div
+        v-for="e in rows"
+        :key="e.client_id"
+        class="row"
+        :class="[`row--${e.health}`, { 'row--active': e.client_id === selectedId }]"
+        role="button"
+        tabindex="0"
+        :aria-pressed="e.client_id === selectedId"
+        @click="selectedId = e.client_id"
+        @keydown.enter.prevent="selectedId = e.client_id"
+        @keydown.space.prevent="selectedId = e.client_id"
+      >
         <span>
           <span class="badge" :class="`h--${e.health}`">
             <span aria-hidden="true">{{ ICON[e.health] }}</span> {{ HEALTH_LABEL[e.health] }}
           </span>
         </span>
+        <span>
+          <span class="type" :class="`type--${e.os_type}`">{{ typeLabel(e.os_type) }}</span>
+        </span>
         <span class="host">
           <span class="host__name mono">{{ e.hostname }}</span>
-          <span class="host__sub">{{ e.os || 'Unknown OS' }} · {{ e.client_id }}</span>
+          <span class="host__sub">{{ e.os_version || 'Unknown version' }} · {{ e.client_id }}</span>
         </span>
         <span class="col-why why">
           <span v-for="r in e.reasons" :key="r">{{ r }}</span>
@@ -122,11 +155,22 @@ const mins = (ms: number) => Math.round(ms / 60_000)
         <span class="col-ev num muted" :title="`${e.event_count} events total`">{{ e.events_24h }}</span>
       </div>
     </div>
-    <p class="footnote">Showing {{ rows.length }} of {{ assessed.length }} clients, worst first</p>
+    <p class="footnote">
+      Showing {{ rows.length }} of {{ assessed.length }} clients, worst first. Select one to manage its
+      queries, disable it, or write a custom fix script. Disabled clients are listed last.
+    </p>
+  </div>
+  <ClientPanel :client="selected" @close="selectedId = null" />
   </div>
 </template>
 
 <style scoped>
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px;
+  gap: 20px;
+  align-items: start;
+}
 .clients {
   display: flex;
   flex-direction: column;
@@ -136,10 +180,11 @@ const mins = (ms: number) => Math.round(ms / 60_000)
 .h--offline { --h: var(--muted); }
 .h--degraded { --h: var(--sev-medium); }
 .h--healthy { --h: var(--status-approved); }
+.h--disabled { --h: var(--muted); }
 
 .summary {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
   gap: 12px;
 }
 .chip {
@@ -212,7 +257,7 @@ const mins = (ms: number) => Math.round(ms / 60_000)
 .table__head,
 .row {
   display: grid;
-  grid-template-columns: 112px minmax(150px, 1.1fr) 1.4fr minmax(140px, 1fr) 90px 80px;
+  grid-template-columns: 112px 76px minmax(150px, 1.1fr) 1.3fr minmax(120px, 1fr) 84px 76px;
   gap: 12px;
   align-items: center;
   padding: 11px 18px;
@@ -232,11 +277,27 @@ const mins = (ms: number) => Math.round(ms / 60_000)
 .row:last-child {
   border-bottom: none;
 }
+.row {
+  cursor: pointer;
+}
+.row:hover {
+  background: color-mix(in srgb, var(--border) 30%, transparent);
+}
+.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.row--active {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .row--at_risk {
   box-shadow: inset 3px 0 0 var(--sev-critical);
 }
 .row--offline {
   box-shadow: inset 3px 0 0 var(--muted);
+}
+.row--disabled {
+  opacity: 0.6;
 }
 .badge {
   display: inline-flex;
@@ -250,6 +311,26 @@ const mins = (ms: number) => Math.round(ms / 60_000)
   color: var(--h);
   background: color-mix(in srgb, var(--h) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--h) 35%, transparent);
+}
+.type {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.type--linux {
+  color: var(--type-linux);
+  border-color: color-mix(in srgb, var(--type-linux) 40%, transparent);
+}
+.type--windows {
+  color: var(--type-windows);
+  border-color: color-mix(in srgb, var(--type-windows) 40%, transparent);
+}
+.control--select {
+  min-width: 0;
 }
 .host {
   display: flex;
@@ -308,6 +389,11 @@ const mins = (ms: number) => Math.round(ms / 60_000)
   margin: 0;
   font-size: 0.75rem;
   color: var(--muted);
+}
+@media (max-width: 1180px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
 }
 @media (max-width: 900px) {
   .summary {

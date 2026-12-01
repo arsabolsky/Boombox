@@ -1,10 +1,10 @@
-import type { Endpoint, Remediation } from './types'
+import type { ClientQuery, DefaultQuery, Endpoint, NewRemediation, Remediation, UsageSummary } from './types'
 
 const BASE = '/api/v1'
 
 /**
- * The dashboard talks to the Boombox REST API (server/api/app.py) through a Vite
- * proxy (see vite.config.ts). When the backend isn't running on dev, we fall
+ * The dashboard talks to the Boombox API (server/api) through nginx, or the Vite
+ * proxy when developing (see vite.config.ts). When the backend isn't running on dev, we fall
  * back to local mock data so the UI still looks populated. `usingMock` lets the
  * UI show a small "demo data" banner.
  */
@@ -198,14 +198,33 @@ function generateHistory(startId: number): Remediation[] {
 
 const MOCK_ALL: Remediation[] = [...MOCK, ...generateHistory(MOCK.length + 1)]
 
+/**
+ * A readable message from an error response. The API answers {"detail": "..."}, or for
+ * a request in the wrong format FastAPI's list: {"detail": [{"loc": [...], "msg": "..."}]}.
+ */
+async function errorMessage(res: Response): Promise<string> {
+  const text = await res.text().catch(() => '')
+  try {
+    const detail = JSON.parse(text)?.detail
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      return detail
+        .map((d: { loc?: unknown[]; msg?: string }) => `${(d.loc ?? []).slice(1).join('.') || 'request'}: ${d.msg}`)
+        .join('; ')
+    }
+  } catch {
+    // not JSON: fall through
+  }
+  return `${res.status} ${res.statusText} ${text}`.trim()
+}
+
 async function tryFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
     ...init,
   })
   if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    throw new Error(`${res.status} ${res.statusText} ${detail}`.trim())
+    throw new Error(await errorMessage(res))
   }
   return res.json() as Promise<T>
 }
@@ -235,7 +254,7 @@ export async function listRemediations(): Promise<Remediation[]> {
   }
 }
 
-const MOCK_ENDPOINTS: Endpoint[] = [
+const MOCK_ENDPOINTS: Omit<Endpoint, 'status' | 'os_type' | 'os_version'>[] = [
   {
     client_id: '11111111-1111-4111-8111-111111111111',
     hostname: 'DESKTOP-01',
@@ -340,14 +359,49 @@ const MOCK_ENDPOINTS: Endpoint[] = [
     pending_low: 0,
     last_alert_at: null,
   },
+  // Disabled: retired machines that no longer get queries or fixes.
+  {
+    client_id: '99999999-9999-4999-8999-999999999999',
+    hostname: 'old-kiosk-01',
+    os: 'Windows 10',
+    last_seen: minutesAgo(60 * 24 * 9),
+    event_count: 64,
+    events_24h: 0,
+    pending_critical: 0,
+    pending_high: 0,
+    pending_medium: 0,
+    pending_low: 0,
+    last_alert_at: minutesAgo(60 * 24 * 12),
+  },
+  {
+    client_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    hostname: 'retired-nas-01',
+    os: 'Debian 11',
+    last_seen: minutesAgo(60 * 24 * 30),
+    event_count: 15,
+    events_24h: 0,
+    pending_critical: 0,
+    pending_high: 0,
+    pending_medium: 0,
+    pending_low: 0,
+    last_alert_at: null,
+  },
 ]
+
+/** The demo clients that are disabled. */
+const MOCK_DISABLED = new Set(['old-kiosk-01', 'retired-nas-01'])
 
 export async function listEndpoints(): Promise<Endpoint[]> {
   try {
     return await tryFetch<Endpoint[]>(`${BASE}/endpoints`)
   } catch {
     state.usingMock = true
-    return MOCK_ENDPOINTS.map((e) => ({ ...e }))
+    return MOCK_ENDPOINTS.map((e) => ({
+      ...e,
+      status: MOCK_DISABLED.has(e.hostname) ? ('disabled' as const) : ('active' as const),
+      os_type: e.os?.startsWith('Windows') ? 'windows' : e.os?.startsWith('macOS') ? null : 'linux',
+      os_version: e.os,
+    }))
   }
 }
 
@@ -394,4 +448,94 @@ export async function saveRemediationScript(
     method: 'PUT',
     body: JSON.stringify({ proposed_script: script }),
   })
+}
+
+// ----- One fix, queries, custom fix scripts, client status ------------------------
+// These need the real API: with demo data there is nothing on a server to change.
+
+const NO_SERVER = 'Not available with demo data: the Boombox API is not reachable.'
+
+/** The latest version of one fix (its status may have changed since the list loaded). */
+export async function getRemediation(id: number): Promise<Remediation> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<Remediation>(`${BASE}/remediations/${id}`)
+}
+
+/** A custom fix script for one client. It starts as pending review. */
+export async function createRemediation(body: NewRemediation): Promise<{ id: number }> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<{ id: number }>(`${BASE}/remediations`, { method: 'POST', body: JSON.stringify(body) })
+}
+
+/** Every query one client has, on or off. */
+export async function listClientQueries(clientId: string): Promise<ClientQuery[]> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<ClientQuery[]>(`${BASE}/clients/${clientId}/queries`)
+}
+
+/** The ready-made queries for an OS ("linux" or "windows"). */
+export async function listDefaultQueries(os: 'linux' | 'windows'): Promise<DefaultQuery[]> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<DefaultQuery[]>(`${BASE}/default-queries?os=${os}`)
+}
+
+export async function createClientQuery(
+  clientId: string,
+  name: string,
+  sql: string,
+  source: 'default' | 'custom',
+  enabled = true,
+) {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<{ query_id: number }>(`${BASE}/client-queries`, {
+    method: 'POST',
+    body: JSON.stringify({ client_id: clientId, query_name: name, query_configuration: { query: sql, source }, enabled }),
+  })
+}
+
+/** Send a request that answers 204 No Content. */
+async function send(url: string, method: string): Promise<void> {
+  const res = await fetch(url, { method })
+  if (!res.ok) throw new Error(await errorMessage(res))
+}
+
+export async function deleteClientQuery(queryId: number): Promise<void> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return send(`${BASE}/client-queries/${queryId}`, 'DELETE')
+}
+
+/** Disable a client (it stops getting queries and fixes) or enable it again. */
+export async function setClientStatus(clientId: string, action: 'disable' | 'enable') {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<{ client_id: string; status: string }>(`${BASE}/clients/${clientId}/${action}`, { method: 'POST' })
+}
+
+/** Change a query's SQL or turn it on/off. Keeps any other keys in its configuration. */
+export async function updateClientQuery(q: ClientQuery, sql: string, enabled: boolean): Promise<ClientQuery> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<ClientQuery>(`${BASE}/client-queries/${q.query_id}`, {
+    method: 'PUT',
+    body: JSON.stringify({ query_configuration: { ...q.query_configuration, query: sql }, enabled }),
+  })
+}
+
+// ----- Auto-approve and AI cost ----------------------------------------------------
+
+export async function getAutoApprove(): Promise<boolean> {
+  if (state.usingMock) return false
+  return (await tryFetch<{ auto_approve: boolean }>(`${BASE}/settings`)).auto_approve
+}
+
+export async function setAutoApprove(on: boolean): Promise<boolean> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  const res = await tryFetch<{ auto_approve: boolean }>(`${BASE}/settings`, {
+    method: 'PUT',
+    body: JSON.stringify({ auto_approve: on }),
+  })
+  return res.auto_approve
+}
+
+export async function getUsage(days: number): Promise<UsageSummary> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<UsageSummary>(`${BASE}/usage?days=${days}`)
 }
