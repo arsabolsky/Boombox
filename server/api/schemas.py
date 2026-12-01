@@ -272,11 +272,13 @@ class CreatedClientQuery(BaseModel):
 
 class ClientQueryEdit(BaseModel):
     model_config = ConfigDict(json_schema_extra={"examples": [{
-        "query_configuration": {"query": "SELECT pid, port FROM listening_ports"}, "enabled": False,
+        "query_name": "listening_ports_custom",
+        "query_configuration": {"query": "SELECT pid, port FROM listening_ports", "source": "custom"}, "enabled": False,
     }]})
 
     query_configuration: dict[str, Any]
     enabled: bool
+    query_name: NonBlank | None = None  # set to rename the query; names are unique per client
 
 
 class Settings(BaseModel):

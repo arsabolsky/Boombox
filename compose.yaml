@@ -38,6 +38,10 @@ services:
       BOOMBOX_SERVER_ADDRESSES: ${BOOMBOX_SERVER_ADDRESSES:-}   # other addresses clients use to reach this server (see triage/scope.py)
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}   # how hard OpenAI thinks: minimal, low, medium, high
       JUDGE_MODEL: ${JUDGE_MODEL:-}   # the LLM judge's model; blank: same as OPENAI_MODEL
+    volumes:
+      # AI costs (server/api/usage.py) go in ~/.boombox/ai-costs.db on this computer, outside
+      # the database, so resets never delete them and every Boombox stack here shares them.
+      - ${HOME}/.boombox:/costs
     depends_on:
       database:
         condition: service_healthy

@@ -24,18 +24,6 @@ EXTRA_SCHEMA = """
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_decision TEXT;
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_reason TEXT;
 
-CREATE TABLE IF NOT EXISTS ai_usage (
-    id BIGSERIAL PRIMARY KEY,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    client_id UUID,
-    purpose TEXT NOT NULL,
-    model TEXT NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL,
-    cost_usd NUMERIC(12, 6) NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_ai_usage_created_at ON ai_usage(created_at DESC);
-
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value JSONB NOT NULL
@@ -469,14 +457,16 @@ def get_client_queries(client_id, enabled_only=True):
             return cur.fetchall()
 
 
-def update_client_query(query_id, query_configuration, enabled):
-    """Change a query and add 1 to its version. The updated row, or None if there's no such id."""
+def update_client_query(query_id, query_configuration, enabled, query_name=None):
+    """Change a query (and its name, if given) and add 1 to its version.
+    The updated row, or None if there's no such id."""
     with get_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
                 f"""
                 UPDATE client_queries
                 SET
+                    query_name = COALESCE(%s, query_name),
                     query_configuration = %s,
                     enabled = %s,
                     version = version + 1,
@@ -484,7 +474,7 @@ def update_client_query(query_id, query_configuration, enabled):
                 WHERE query_id = %s
                 RETURNING {CLIENT_QUERY_COLUMNS};
                 """,
-                (Jsonb(query_configuration), enabled, query_id),
+                (query_name, Jsonb(query_configuration), enabled, query_id),
             )
 
             return cur.fetchone()
@@ -553,7 +543,7 @@ def set_client_status(client_id, status):
 
 
 # ============================================
-# LLM JUDGE, SETTINGS, AI COSTS
+# LLM JUDGE, SETTINGS  (AI costs are in their own file: usage.py)
 # ============================================
 
 def set_judge_result(remediation_id, decision, reason):
@@ -580,36 +570,3 @@ def set_setting(key, value):
             (key, Jsonb(value)),
         )
 
-
-def insert_usage(client_id, purpose, model, input_tokens, output_tokens, cost_usd):
-    with get_connection() as conn:
-        conn.execute(
-            """
-            INSERT INTO ai_usage (client_id, purpose, model, input_tokens, output_tokens, cost_usd)
-            VALUES (%s, %s, %s, %s, %s, %s);
-            """,
-            (client_id, purpose, model, input_tokens, output_tokens, cost_usd),
-        )
-
-
-def usage_summary(days):
-    """AI calls in the last `days` days, totalled by purpose and model."""
-    with get_connection() as conn:
-        with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute(
-                """
-                SELECT
-                    purpose,
-                    model,
-                    COUNT(*) AS calls,
-                    SUM(input_tokens) AS input_tokens,
-                    SUM(output_tokens) AS output_tokens,
-                    SUM(cost_usd)::float AS cost_usd
-                FROM ai_usage
-                WHERE created_at >= NOW() - make_interval(days => %s)
-                GROUP BY purpose, model
-                ORDER BY cost_usd DESC;
-                """,
-                (days,),
-            )
-            return cur.fetchall()

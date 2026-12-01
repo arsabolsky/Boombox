@@ -21,7 +21,7 @@ http://localhost:8080/docs.
 | `triage/decision.py` | Asks Jev whether each row is benign, suspicious or malicious. |
 | `analysis/remediation.py` | Asks OpenAI to write a fix script. |
 | `analysis/judge.py` | The LLM judge: a second OpenAI call grades each fix (approve / needs review, risk, reason). |
-| `usage.py` | Simple AI cost tracking: one row per AI call in the `ai_usage` table, with prices per model. |
+| `usage.py` | Simple AI cost tracking: one row per AI call in `~/.boombox/ai-costs.db` (SQLite), with prices per model. |
 | `remediation/save.py` | Saves fix scripts, asks the judge, auto-approves if that's on, and hands out approved ones. |
 | `remediation/routes.py` | Poll for approved fix scripts. |
 | `dashboard/routes.py` | The dashboard's endpoints: clients (disable/enable), fix script review, each client's queries. |
@@ -172,7 +172,7 @@ examples, is on http://localhost:8080/docs under **dashboard**.
 | GET | `/api/v1/default-queries?os=linux` | | The catalog of ready-made queries for `linux` or `windows` |
 | GET | `/api/v1/clients/{client_id}/queries` | | Every query the client has; `?enabled_only=true` for just the ones turned on |
 | POST | `/api/v1/client-queries` | `{client_id, query_name, query_configuration: {query, source}, enabled?}` | `source` is `default` or `custom`; names are unique per client (409) |
-| PUT | `/api/v1/client-queries/{id}` | `{query_configuration, enabled}` | Its `version` goes up by 1 |
+| PUT | `/api/v1/client-queries/{id}` | `{query_configuration, enabled, query_name?}` | Its `version` goes up by 1; `query_name` renames it (409 if taken) |
 | DELETE | `/api/v1/client-queries/{id}` | | Takes the query away from the client |
 
 A fix's `status` goes `pending_review` → `approved` or `denied`, and `approved` → `executed`
@@ -195,7 +195,10 @@ judged or auto-approved.
 
 ## AI cost
 
-Every AI call adds a row to `ai_usage`: the step (`triage`, `fix` or `judge`), model,
+Every AI call adds a row to a small SQLite file, `~/.boombox/ai-costs.db` on the computer
+running Boombox (Compose mounts `~/.boombox` into the API). It's kept outside the main
+database, so resetting Boombox (`demo/start.sh`, `docker compose down -v`) never deletes it,
+and every Boombox stack on that computer adds to the same file. Each row has the step (`triage`, `fix` or `judge`), model,
 tokens and an estimated cost from `PRICES` in `usage.py`. The dashboard's Dashboard page
 shows the totals ("AI cost"), and so does `GET /api/v1/usage?days=7`. Update `PRICES` when
 you change models or prices change.

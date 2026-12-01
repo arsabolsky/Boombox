@@ -112,7 +112,8 @@ CREATE INDEX idx_client_queries_client
 
 
 -- ============================================
--- LLM JUDGE, AUTO-APPROVE AND AI COSTS (added on the 301R branch)
+-- LLM JUDGE AND AUTO-APPROVE (added on the 301R branch)
+-- (AI costs are NOT in this database: see server/api/usage.py, ~/.boombox/ai-costs.db)
 -- ============================================
 -- The API also runs these at startup (storage/database.py, ensure_schema), so a
 -- database created before they existed gets them too. Keep the two copies the same.
@@ -120,20 +121,6 @@ CREATE INDEX idx_client_queries_client
 -- What the LLM judge said about each AI-written fix script.
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_decision TEXT;  -- approve / needs_review
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_reason TEXT;
-
--- One row per AI call (Jev triage, OpenAI fix, OpenAI judge), with an estimated cost.
-CREATE TABLE IF NOT EXISTS ai_usage (
-    id BIGSERIAL PRIMARY KEY,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    client_id UUID,                     -- which machine the call was for (no foreign key: costs stay if a client goes)
-    purpose TEXT NOT NULL,              -- triage, fix or judge
-    model TEXT NOT NULL,
-    input_tokens INTEGER NOT NULL,
-    output_tokens INTEGER NOT NULL,
-    cost_usd NUMERIC(12, 6) NOT NULL    -- estimate, from the prices in server/api/usage.py
-);
-
-CREATE INDEX IF NOT EXISTS idx_ai_usage_created_at ON ai_usage(created_at DESC);
 
 -- Dashboard settings, one row per setting. Right now just {"auto_approve": true/false}.
 CREATE TABLE IF NOT EXISTS settings (

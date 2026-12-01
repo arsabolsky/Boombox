@@ -63,8 +63,8 @@ from storage.database import (
     set_setting,
     update_client_query,
     update_remediation_script,
-    usage_summary,
 )
+from usage import summary as usage_summary
 
 router = APIRouter(prefix="/api/v1", tags=["dashboard"])
 
@@ -224,8 +224,11 @@ def add_client_query(body: NewClientQuery):
 
 @router.put("/client-queries/{query_id}", response_model=ClientQuery)
 def edit_client_query(body: ClientQueryEdit, query_id: int = Path(gt=0)):
-    """Change a query or turn it on or off. Its version goes up by 1."""
-    row = update_client_query(query_id, body.query_configuration, body.enabled)
+    """Change a query, rename it, or turn it on or off. Its version goes up by 1."""
+    try:
+        row = update_client_query(query_id, body.query_configuration, body.enabled, body.query_name)
+    except UniqueViolation:
+        raise HTTPException(status_code=409, detail=f"This client already has a query named {body.query_name!r}")
     if row is None:
         raise HTTPException(status_code=404, detail=f"Client query {query_id} does not exist")
     return row
