@@ -1,7 +1,7 @@
 # Database
 
-PostgreSQL schema for the Boombox project (Aidan). Both the client API and the dashboard API
-read and write it.
+PostgreSQL schema for the Boombox project (Aidan). The API (`server/api`) reads and writes it;
+all the SQL is in `server/api/storage/database.py`.
 
 ## Setup
 
@@ -20,10 +20,10 @@ psql -d boombox -f server/database/schema.sql
 
 | Table | What's in it | Added by |
 |---|---|---|
-| `clients` | One row per registered machine: hostname, OS, last seen | client API, when a client registers |
-| `events` | Query results that looked bad, as `JSONB` | client API, after Jev flags something |
-| `remediations` | Fix scripts and their status: `pending_review`, `approved`, `denied`, `executed` | client API writes them; the dashboard approves or denies |
-| `client_queries` | Extra osquery queries for one client | dashboard API |
+| `clients` | One row per registered machine: hostname, OS, last seen | the API, when a client registers |
+| `events` | Query results that looked bad, as `JSONB` | the API, after Jev flags something |
+| `remediations` | Fix scripts and their status: `pending_review`, `approved`, `denied`, `executed` | the API writes them; the dashboard approves or denies |
+| `client_queries` | Extra osquery queries for one client | the dashboard (through the API) |
 
 You can look at the data with:
 

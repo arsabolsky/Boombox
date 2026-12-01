@@ -20,8 +20,9 @@ from pydantic import BaseModel
 
 from analysis.checks import check_script
 from schemas import Client, Finding, QueryResult
+from usage import record
 
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.1-sol")
 REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low")  # minimal, low, medium or high
 ROWS_PER_QUERY = 200  # cap on snapshot rows sent per query, to keep requests a sensible size
 
@@ -91,7 +92,10 @@ class Fix(BaseModel):
     explanation: str
 
 
-def make_script(client: Client, findings: list[Finding], results: list[QueryResult], attack: list[dict]) -> Fix:
+def make_script(
+    client: Client, findings: list[Finding], results: list[QueryResult], attack: list[dict]
+) -> tuple[Fix, list[str]]:
+    """The fix script, and any problems the automatic checks still report (empty if it passed)."""
     shell = "bash" if client.os == "linux" else "powershell"
     details = {
         "os": client.os,
@@ -103,7 +107,7 @@ def make_script(client: Client, findings: list[Finding], results: list[QueryResu
     }
 
     instructions = INSTRUCTIONS + "\n" + (LINUX_TIPS if client.os == "linux" else WINDOWS_TIPS)
-    fix = ask_openai(json.dumps(details, indent=2), instructions)
+    fix = ask_openai(json.dumps(details, indent=2), instructions, client.client_id)
     problems = check_script(fix.script, shell)
 
     if problems:
@@ -113,15 +117,15 @@ def make_script(client: Client, findings: list[Finding], results: list[QueryResu
             + "\n\nYour previous script:\n" + fix.script
             + "\n\nAutomatic checks found these problems. Fix all of them:\n- " + "\n- ".join(problems)
         )
-        fix = ask_openai(retry, instructions)
+        fix = ask_openai(retry, instructions, client.client_id)
         problems = check_script(fix.script, shell)
 
     if problems:
         fix.explanation += "\n\nWarning: automatic checks still report problems:\n- " + "\n- ".join(problems)
-    return fix
+    return fix, problems
 
 
-def ask_openai(text: str, instructions: str) -> Fix:
+def ask_openai(text: str, instructions: str, client_id: str) -> Fix:
     response = OpenAI().responses.parse(
         model=OPENAI_MODEL,
         instructions=instructions,
@@ -129,4 +133,5 @@ def ask_openai(text: str, instructions: str) -> Fix:
         reasoning={"effort": REASONING_EFFORT},
         text_format=Fix,
     )
+    record("fix", OPENAI_MODEL, response.usage.input_tokens, response.usage.output_tokens, client_id)
     return response.output_parsed

@@ -1,9 +1,8 @@
 # Starts the whole backend:  docker compose up --build
 #
-#   database        PostgreSQL with the empty tables               (server/database)
-#   client-api      Python: clients + AI      http://localhost:8080/docs   (server/client-api)
-#   dashboard-api   Go: the dashboard's API   http://localhost:8000/health (server/dashboard-api)
-#   dashboard       Vue: the dashboard website  http://localhost              (dashboard/frontend/boombox)
+#   database        PostgreSQL with the empty tables                    (server/database)
+#   api             Python: clients, AI and dashboard  http://localhost:8080/docs  (server/api)
+#   dashboard       Vue: the dashboard website         http://localhost            (dashboard/frontend/boombox)
 #
 # The database starts empty the first time. To empty it again: docker compose down -v
 
@@ -25,9 +24,9 @@ services:
       interval: 2s
       retries: 30
 
-  client-api:
+  api:
     restart: unless-stopped
-    build: ./server/client-api
+    build: ./server/api
     ports:
       - "8080:8080"
     environment:
@@ -35,23 +34,17 @@ services:
       TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}   # blank: POST /api/v1/results answers 503
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       JEV_MODEL: ${JEV_MODEL:-jev-latest}
-      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-sol}   # or gpt-6-luna: about 30x cheaper
       BOOMBOX_SERVER_ADDRESSES: ${BOOMBOX_SERVER_ADDRESSES:-}   # other addresses clients use to reach this server (see triage/scope.py)
       OPENAI_REASONING_EFFORT: ${OPENAI_REASONING_EFFORT:-low}   # how hard OpenAI thinks: minimal, low, medium, high
+      JUDGE_MODEL: ${JUDGE_MODEL:-}   # the LLM judge's model; blank: same as OPENAI_MODEL
     depends_on:
       database:
         condition: service_healthy
-
-  dashboard-api:
-    restart: unless-stopped
-    build: ./server/dashboard-api
-    ports:
-      - "8000:8000"
-    environment:
-      DATABASE_URL: postgresql://boombox:boombox@database:5432/boombox
-    depends_on:
-      database:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"]
+      interval: 5s
+      retries: 30
 
   dashboard:
     restart: unless-stopped
@@ -59,7 +52,7 @@ services:
     ports:
       - "80:80"
     depends_on:
-      - dashboard-api
+      - api
 
 volumes:
   database:

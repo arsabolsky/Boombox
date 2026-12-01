@@ -15,6 +15,7 @@ import httpx
 
 from schemas import Client, Decision, Finding, QueryResult
 from triage.scope import in_scope
+from usage import record
 
 JEV_URL = "https://api.typesafe.ai/v1/systemone"
 JEV_MODEL = os.getenv("JEV_MODEL", "jev-latest")
@@ -123,5 +124,8 @@ def ask_jev(client: Client, query_name: str, rows: list[dict]) -> list[tuple[str
     )
     response.raise_for_status()
     body = response.json()
+    tokens = body.get("usage") or {}
+    record("triage", body.get("model", JEV_MODEL), tokens.get("input_tokens", 0), tokens.get("output_tokens", 0),
+           client.client_id)
     answers = body["answers"]
     return [(answers[f"row_{i}"]["choice"], answers[f"row_{i}"]["confidence"]) for i in range(len(rows))]

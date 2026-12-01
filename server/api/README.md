@@ -1,8 +1,9 @@
-# Client API
+# Boombox API
 
-The Python (FastAPI) API that clients talk to. It hands out osquery queries, checks the
-results with Jev, has OpenAI write a fix script for anything bad, and saves it in the
-database for a person to review. The client picks up approved scripts by polling for them.
+The one Python (FastAPI) API for both the clients and the dashboard. It hands out osquery
+queries, checks the results with Jev, has OpenAI write a fix script for anything bad, and
+saves it in the database. A person reviews it on the dashboard, and the client picks up
+approved scripts by polling for them.
 
 Run it with the rest of the stack: `docker compose up --build` from the repo root, then open
 http://localhost:8080/docs.
@@ -11,16 +12,19 @@ http://localhost:8080/docs.
 
 | File | What it does |
 |---|---|
-| `main.py` | Puts the app together. Start reading here. |
+| `main.py` | Puts the app together, plus `GET /health`. Start reading here. |
 | `auth.py` | Works out which client is calling, from the `X-Client-Id` header. |
 | `schemas.py` | The JSON shapes going in and out. |
 | `ingest/routes.py` | Register, poll for queries, and send results. |
-| `ingest/queries.py` | The default osquery queries for each OS. Edit this to collect something new. |
+| `ingest/queries.py` | The catalog of ready-made osquery queries for each OS. New clients get the standard ones. |
 | `triage/scope.py` | Rows never sent to Jev: the client's own requests, closed connections, Tailscale. |
 | `triage/decision.py` | Asks Jev whether each row is benign, suspicious or malicious. |
 | `analysis/remediation.py` | Asks OpenAI to write a fix script. |
-| `remediation/save.py` | Saves fix scripts to the database and hands out approved ones. |
+| `analysis/judge.py` | The LLM judge: a second OpenAI call grades each fix (approve / needs review, risk, reason). |
+| `usage.py` | Simple AI cost tracking: one row per AI call in the `ai_usage` table, with prices per model. |
+| `remediation/save.py` | Saves fix scripts, asks the judge, auto-approves if that's on, and hands out approved ones. |
 | `remediation/routes.py` | Poll for approved fix scripts. |
+| `dashboard/routes.py` | The dashboard's endpoints: clients (disable/enable), fix script review, each client's queries. |
 | `analysis/checks.py` | Checks each fix script before saving it: bash (bash -n, ShellCheck, read-only variables) and PowerShell (built-in variables, common mistakes). |
 | `storage/database.py` | All the SQL (Aidan). |
 
@@ -74,6 +78,10 @@ upload is a Jev call, so polling less often costs less. Both need the `X-Client-
 ```
 
 Run each one with osquery, e.g. `osqueryi --json "<sql>"`, and send all the rows back.
+
+Each client has its own list of queries. A new client starts with the standard ones for its
+OS (from `ingest/queries.py`); people then turn them on or off, edit them, or add more on the
+dashboard's Clients page. Only the ones turned on are handed out.
 
 **Results body** (`POST /api/v1/results`):
 
@@ -142,9 +150,60 @@ curl -s localhost:8080/api/v1/poll/remediations -H "X-Client-Id: <client_id>"
 `POST /api/v1/results` needs the AI keys on the server. Without them it answers 503, which
 still tells you your request was in the right format (a wrong format gets a 422).
 
+## For the dashboard
+
+The website calls these through nginx (`http://localhost/api/...`). Every endpoint, with
+examples, is on http://localhost:8080/docs under **dashboard**.
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/health` | | `{"status": "ok", "database": "ok"}`, or 503 if the database is down |
+| GET / PUT | `/api/v1/settings` | `{auto_approve}` | Auto-approve fixes the LLM judge approves |
+| GET | `/api/v1/usage?days=7` | | AI calls and estimated cost, by step and model |
+| GET | `/api/v1/endpoints` | | Every client: type (`os_type`), version, `status`, event counts, pending fixes by severity |
+| POST | `/api/v1/clients/{client_id}/disable` | | It gets a 403 on every request until enabled again; history stays |
+| POST | `/api/v1/clients/{client_id}/enable` | | |
+| GET | `/api/v1/remediations` | | Every fix script, newest first |
+| GET | `/api/v1/remediations/{id}` | | One fix script (the dashboard re-reads a fix when it's opened) |
+| POST | `/api/v1/remediations` | `{client_id, title, severity, proposed_script, summary?, created_by?}` | A fix written by hand on the Clients page; saves a `manual` event for it |
+| PUT | `/api/v1/remediations/{id}/script` | `{proposed_script}` | Only while `pending_review` (409 after) |
+| POST | `/api/v1/remediations/{id}/approve` | `{reviewed_by}` | Only while `pending_review` (409 after) |
+| POST | `/api/v1/remediations/{id}/deny` | `{reviewed_by}` | Only while `pending_review` (409 after) |
+| GET | `/api/v1/default-queries?os=linux` | | The catalog of ready-made queries for `linux` or `windows` |
+| GET | `/api/v1/clients/{client_id}/queries` | | Every query the client has; `?enabled_only=true` for just the ones turned on |
+| POST | `/api/v1/client-queries` | `{client_id, query_name, query_configuration: {query, source}, enabled?}` | `source` is `default` or `custom`; names are unique per client (409) |
+| PUT | `/api/v1/client-queries/{id}` | `{query_configuration, enabled}` | Its `version` goes up by 1 |
+| DELETE | `/api/v1/client-queries/{id}` | | Takes the query away from the client |
+
+A fix's `status` goes `pending_review` → `approved` or `denied`, and `approved` → `executed`
+when its client picks it up. Errors look like `{"detail": "..."}`; a request in the wrong
+format gets FastAPI's usual 422 with a list of what's wrong.
+
+## LLM judge and auto-approve
+
+Every fix OpenAI writes is graded by a second OpenAI call (`analysis/judge.py`, model
+`JUDGE_MODEL`, default the same as `OPENAI_MODEL`). It answers with structured output:
+`approve` or `needs_review`, a risk level and a reason, all shown on the dashboard. It only
+approves a script that touches just what the findings point at, quarantines instead of
+deleting, and does nothing broad or risky; when in doubt it says `needs_review`.
+
+Auto-approve is off by default. Turn it on with the switch on the Review page (or
+`PUT /api/v1/settings`). Then a new fix that the judge approves **and** that passed the
+automatic checks is approved right away (`reviewed_by` = `llm-judge`) and runs on the
+client's next poll. Everything else still waits for a person. Hand-written fixes are never
+judged or auto-approved.
+
+## AI cost
+
+Every AI call adds a row to `ai_usage`: the step (`triage`, `fix` or `judge`), model,
+tokens and an estimated cost from `PRICES` in `usage.py`. The dashboard's Dashboard page
+shows the totals ("AI cost"), and so does `GET /api/v1/usage?days=7`. Update `PRICES` when
+you change models or prices change.
+
 ## Good to know
 
-- **The client_id is the only "login".** This is a proof of concept.
+- **The client_id is the only "login".** This is a proof of concept. The dashboard
+  endpoints don't check who is calling at all, so keep port 8080 off the internet.
 - **One fix per attack.** Clients send the same results on every poll, and one attack shows
   up as several rows (a process, its children, its connection). Processes are grouped by
   family (following parent processes up), so while an attack has a fix waiting for review

@@ -1,0 +1,615 @@
+import os
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+if not DATABASE_URL:
+    raise RuntimeError("DATABASE_URL is not set")
+
+
+def get_connection():
+    return psycopg.connect(DATABASE_URL)
+
+
+# Tables and columns added after the first version of schema.sql. Run at startup so an
+# existing database gets them too. Same as the end of server/database/schema.sql.
+EXTRA_SCHEMA = """
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_decision TEXT;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_reason TEXT;
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+    id BIGSERIAL PRIMARY KEY,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    client_id UUID,
+    purpose TEXT NOT NULL,
+    model TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    output_tokens INTEGER NOT NULL,
+    cost_usd NUMERIC(12, 6) NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_created_at ON ai_usage(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL
+);
+"""
+
+
+def ensure_schema():
+    with get_connection() as conn:
+        conn.execute(EXTRA_SCHEMA)
+
+
+def database_ok():
+    """True if the database answers within 2 seconds. Used by GET /health."""
+    try:
+        with psycopg.connect(DATABASE_URL, connect_timeout=2) as conn:
+            conn.execute("SELECT 1")
+        return True
+    except psycopg.Error:
+        return False
+
+
+# ============================================
+# CLIENT FUNCTIONS
+# ============================================
+
+def insert_client(
+    hostname,
+    os_name=None,
+    os_version=None,
+    agent_version=None,
+    system_information=None,
+):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO clients (
+                    hostname,
+                    os,
+                    os_version,
+                    agent_version,
+                    system_information
+                )
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING client_id;
+                """,
+                (
+                    hostname,
+                    os_name,
+                    os_version,
+                    agent_version,
+                    Jsonb(system_information or {}),
+                ),
+            )
+
+            return cur.fetchone()[0]
+
+
+def list_endpoints():
+    """Every client with the counts the dashboard shows, sorted by hostname.
+
+    os is "linux Ubuntu 24.04.1 LTS" style (os + os_version). The pending_* counts are
+    this client's fix scripts still waiting for review, by severity.
+    """
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT
+                    c.client_id::text AS client_id,
+                    c.hostname,
+                    CASE
+                        WHEN c.os_version IS NOT NULL AND c.os_version <> '' AND c.os IS NOT NULL
+                        THEN c.os || ' ' || c.os_version
+                        ELSE c.os
+                    END AS os,
+                    LOWER(c.os) AS os_type,
+                    c.os_version,
+                    c.last_seen_at AS last_seen,
+                    c.status,
+                    COUNT(DISTINCT e.id) AS event_count,
+                    COUNT(DISTINCT e.id) FILTER (WHERE e.timestamp >= NOW() - INTERVAL '24 hours') AS events_24h,
+                    COUNT(DISTINCT r.id) FILTER (WHERE r.status = 'pending_review' AND LOWER(r.severity) = 'critical') AS pending_critical,
+                    COUNT(DISTINCT r.id) FILTER (WHERE r.status = 'pending_review' AND LOWER(r.severity) = 'high') AS pending_high,
+                    COUNT(DISTINCT r.id) FILTER (WHERE r.status = 'pending_review' AND LOWER(r.severity) = 'medium') AS pending_medium,
+                    COUNT(DISTINCT r.id) FILTER (WHERE r.status = 'pending_review' AND LOWER(r.severity) = 'low') AS pending_low,
+                    MAX(r.created_at) AS last_alert_at
+                FROM clients c
+                LEFT JOIN events e ON e.client_id = c.client_id
+                LEFT JOIN remediations r ON r.client_id = c.client_id
+                GROUP BY c.client_id, c.hostname, c.os, c.os_version, c.last_seen_at, c.status
+                ORDER BY c.hostname;
+                """
+            )
+
+            return cur.fetchall()
+
+
+def get_client(client_id):
+    """One client by id, or None if there's no such client."""
+    try:
+        client_id = UUID(str(client_id))
+    except ValueError:
+        return None
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT client_id, hostname, os, status, os_version
+                FROM clients
+                WHERE client_id = %s;
+                """,
+                (client_id,),
+            )
+
+            return cur.fetchone()
+
+
+def record_client_activity(client_id, polled=False):
+    client_id = UUID(str(client_id))
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            if polled:
+                cur.execute(
+                    """
+                    UPDATE clients
+                    SET last_seen_at = NOW(),
+                        last_poll_at = NOW()
+                    WHERE client_id = %s;
+                    """,
+                    (client_id,),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE clients
+                    SET last_seen_at = NOW()
+                    WHERE client_id = %s;
+                    """,
+                    (client_id,),
+                )
+
+            return cur.rowcount > 0
+
+
+# ============================================
+# EVENT FUNCTIONS
+# ============================================
+
+def open_fingerprints(client_id):
+    """Fingerprints of findings that already have an open fix script for this client.
+
+    "Open" means pending_review or approved (not denied, not executed yet). The
+    fingerprints are stored in each event's raw_data by remediation/save.py.
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT jsonb_array_elements_text(e.raw_data->'fingerprints')
+                FROM events e
+                JOIN remediations r ON r.event_id = e.id
+                WHERE r.client_id = %s
+                  AND r.status IN ('pending_review', 'approved')
+                  AND e.raw_data ? 'fingerprints';
+                """,
+                (UUID(str(client_id)),),
+            )
+
+            return {row[0] for row in cur.fetchall()}
+
+
+def insert_event(client_id, event_type, raw_data):
+    client_id = UUID(str(client_id))
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO events (
+                    client_id,
+                    event_type,
+                    raw_data
+                )
+                VALUES (%s, %s, %s)
+                RETURNING id;
+                """,
+                (
+                    client_id,
+                    event_type,
+                    Jsonb(raw_data),
+                ),
+            )
+
+            return cur.fetchone()[0]
+
+
+# ============================================
+# REMEDIATION FUNCTIONS
+# ============================================
+
+def insert_remediation(
+    event_id,
+    title,
+    summary,
+    proposed_script,
+    severity,
+):
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO remediations (
+                    client_id,
+                    event_id,
+                    title,
+                    summary,
+                    proposed_script,
+                    severity
+                )
+                SELECT
+                    client_id,
+                    id,
+                    %s,
+                    %s,
+                    %s,
+                    %s
+                FROM events
+                WHERE id = %s
+                RETURNING id;
+                """,
+                (
+                    title,
+                    summary,
+                    proposed_script,
+                    severity,
+                    event_id,
+                ),
+            )
+
+            row = cur.fetchone()
+
+            return row[0] if row else None
+
+
+# The columns the dashboard gets for each fix script, with the client's hostname.
+REMEDIATION_COLUMNS = """
+    r.id,
+    r.event_id,
+    r.title,
+    r.summary,
+    r.proposed_script,
+    r.severity,
+    r.status,
+    r.created_at,
+    r.reviewed_at,
+    r.reviewed_by,
+    r.client_id::text AS client_id,
+    c.hostname,
+    r.judge_decision,
+    r.judge_reason
+"""
+
+
+def list_remediations():
+    """Every fix script, newest first."""
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT {REMEDIATION_COLUMNS}
+                FROM remediations r
+                LEFT JOIN clients c ON c.client_id = r.client_id
+                ORDER BY r.created_at DESC;
+                """
+            )
+
+            return cur.fetchall()
+
+
+def get_remediation(remediation_id):
+    """One fix script, or None if there's no such id."""
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT {REMEDIATION_COLUMNS}
+                FROM remediations r
+                LEFT JOIN clients c ON c.client_id = r.client_id
+                WHERE r.id = %s;
+                """,
+                (remediation_id,),
+            )
+
+            return cur.fetchone()
+
+
+def update_remediation_script(remediation_id, script):
+    """Replace the script of a fix still waiting for review. True if it changed."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE remediations
+                SET proposed_script = %s
+                WHERE id = %s
+                  AND status = 'pending_review';
+                """,
+                (script, remediation_id),
+            )
+
+            return cur.rowcount > 0
+
+
+def review_remediation(remediation_id, status, reviewed_by):
+    """Approve or deny a fix still waiting for review.
+
+    Returns the updated id, status, reviewed_at and reviewed_by, or None if the fix
+    doesn't exist or was already reviewed (so an executed fix can't be approved again
+    and run a second time).
+    """
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                UPDATE remediations
+                SET
+                    status = %s,
+                    reviewed_at = NOW(),
+                    reviewed_by = %s
+                WHERE id = %s
+                  AND status = 'pending_review'
+                RETURNING id, status, reviewed_at, reviewed_by;
+                """,
+                (status, reviewed_by, remediation_id),
+            )
+
+            return cur.fetchone()
+
+
+def take_approved_remediations(client_id):
+    """Hand out this client's approved scripts and mark them 'executed' in one step.
+
+    Each approved script is returned once: the same UPDATE that returns it also
+    marks it executed, so the client won't get it again.
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE remediations
+                SET status = 'executed'
+                WHERE client_id = %s
+                  AND status = 'approved'
+                RETURNING id, proposed_script;
+                """,
+                (UUID(str(client_id)),),
+            )
+
+            return cur.fetchall()
+
+
+# ============================================
+# CLIENT QUERY FUNCTIONS
+# ============================================
+
+def create_client_query(
+    client_id,
+    query_name,
+    query_configuration,
+    enabled=True,
+):
+    client_id = UUID(str(client_id))
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO client_queries (
+                    client_id,
+                    query_name,
+                    query_configuration,
+                    enabled
+                )
+                VALUES (%s, %s, %s, %s)
+                RETURNING query_id;
+                """,
+                (
+                    client_id,
+                    query_name,
+                    Jsonb(query_configuration),
+                    enabled,
+                ),
+            )
+
+            return cur.fetchone()[0]
+
+
+CLIENT_QUERY_COLUMNS = """
+    query_id,
+    client_id::text AS client_id,
+    query_name,
+    query_configuration,
+    enabled,
+    version,
+    created_at,
+    updated_at
+"""
+
+
+def get_client_queries(client_id, enabled_only=True):
+    """One client's extra queries, sorted by name. Used by ingest/queries.py and the dashboard."""
+    client_id = UUID(str(client_id))
+
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                SELECT {CLIENT_QUERY_COLUMNS}
+                FROM client_queries
+                WHERE client_id = %s
+                  AND (enabled OR NOT %s)
+                ORDER BY query_name;
+                """,
+                (client_id, enabled_only),
+            )
+
+            return cur.fetchall()
+
+
+def update_client_query(query_id, query_configuration, enabled):
+    """Change a query and add 1 to its version. The updated row, or None if there's no such id."""
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                UPDATE client_queries
+                SET
+                    query_configuration = %s,
+                    enabled = %s,
+                    version = version + 1,
+                    updated_at = NOW()
+                WHERE query_id = %s
+                RETURNING {CLIENT_QUERY_COLUMNS};
+                """,
+                (Jsonb(query_configuration), enabled, query_id),
+            )
+
+            return cur.fetchone()
+
+
+def delete_client_query(query_id):
+    """Remove one of a client's queries. True if it existed."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM client_queries WHERE query_id = %s;", (query_id,))
+            return cur.rowcount > 0
+
+
+def add_client_queries(client_id, queries):
+    """Add (name, query_configuration) pairs to a client, skipping names it already has,
+    and mark the client as having had its default queries added (see ingest/queries.py).
+    Returns how many were added."""
+    client_id = UUID(str(client_id))
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            added = 0
+            for name, configuration in queries:
+                cur.execute(
+                    """
+                    INSERT INTO client_queries (client_id, query_name, query_configuration)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (client_id, query_name) DO NOTHING;
+                    """,
+                    (client_id, name, Jsonb(configuration)),
+                )
+                added += cur.rowcount
+            cur.execute(
+                """
+                UPDATE clients
+                SET system_information = system_information || '{"default_queries_added": true}'::jsonb
+                WHERE client_id = %s;
+                """,
+                (client_id,),
+            )
+            return added
+
+
+def clients_without_default_queries():
+    """(client_id, os) of clients that never had their default queries added."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT client_id, os
+                FROM clients
+                WHERE NOT system_information ? 'default_queries_added';
+                """
+            )
+            return cur.fetchall()
+
+
+def set_client_status(client_id, status):
+    """Set a client to 'active' or 'disabled'. True if the client exists.
+    A disabled client gets a 403 on every request (auth.py), so it runs nothing new."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("UPDATE clients SET status = %s WHERE client_id = %s;", (status, UUID(str(client_id))))
+            return cur.rowcount > 0
+
+
+
+# ============================================
+# LLM JUDGE, SETTINGS, AI COSTS
+# ============================================
+
+def set_judge_result(remediation_id, decision, reason):
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE remediations SET judge_decision = %s, judge_reason = %s WHERE id = %s;",
+            (decision, reason, remediation_id),
+        )
+
+
+def get_setting(key, default=None):
+    with get_connection() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = %s;", (key,)).fetchone()
+        return row[0] if row else default
+
+
+def set_setting(key, value):
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value) VALUES (%s, %s)
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+            """,
+            (key, Jsonb(value)),
+        )
+
+
+def insert_usage(client_id, purpose, model, input_tokens, output_tokens, cost_usd):
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO ai_usage (client_id, purpose, model, input_tokens, output_tokens, cost_usd)
+            VALUES (%s, %s, %s, %s, %s, %s);
+            """,
+            (client_id, purpose, model, input_tokens, output_tokens, cost_usd),
+        )
+
+
+def usage_summary(days):
+    """AI calls in the last `days` days, totalled by purpose and model."""
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                """
+                SELECT
+                    purpose,
+                    model,
+                    COUNT(*) AS calls,
+                    SUM(input_tokens) AS input_tokens,
+                    SUM(output_tokens) AS output_tokens,
+                    SUM(cost_usd)::float AS cost_usd
+                FROM ai_usage
+                WHERE created_at >= NOW() - make_interval(days => %s)
+                GROUP BY purpose, model
+                ORDER BY cost_usd DESC;
+                """,
+                (days,),
+            )
+            return cur.fetchall()

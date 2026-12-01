@@ -17,7 +17,7 @@ import os
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from auth import current_client
-from ingest.queries import queries_for
+from ingest.queries import add_default_queries, queries_for
 from remediation.save import write_and_save_fix
 from schemas import Client, Decision, Query, RegisterRequest, RegisterResponse, Results
 from storage.database import insert_client, record_client_activity
@@ -28,12 +28,16 @@ router = APIRouter(prefix="/api/v1", tags=["client"])
 
 @router.post("/clients", response_model=RegisterResponse)
 def register(body: RegisterRequest):
-    """Register a new client. Do this once and save the client_id it returns."""
+    """Register a new client. Do this once and save the client_id it returns.
+
+    The client starts with the default queries for its OS (see ingest/queries.py).
+    """
     client_id = insert_client(
         hostname=body.hostname,
         os_name=body.os,
         os_version=body.os_version,
     )
+    add_default_queries(client_id, body.os)
     return RegisterResponse(client_id=str(client_id))
 
 

@@ -5,8 +5,11 @@ A fix script goes through these statuses (the remediations table):
     pending_review  ->  approved  ->  executed
                     ->  denied
 
-  - write_and_save_fix()  saves a new one as pending_review (called by /api/v1/results)
-  - a person approves or denies it on the dashboard (server/dashboard-api)
+  - write_and_save_fix()  saves a new one as pending_review (called by /api/v1/results),
+                          then asks the LLM judge about it (analysis/judge.py). With
+                          auto-approve on, a fix the judge approves (and that passed the
+                          automatic checks) is approved right away, by "llm-judge".
+  - otherwise a person approves or denies it on the dashboard (dashboard/routes.py)
   - approved_scripts()    hands approved ones to the client and marks them executed
                           (called by /api/v1/poll/remediations)
 
@@ -29,9 +32,20 @@ import hashlib
 import json
 import threading
 
+from analysis.judge import judge_fix
 from analysis.remediation import make_script
 from schemas import Client, Decision, Finding, QueryResult, Remediation
-from storage.database import insert_event, insert_remediation, open_fingerprints, take_approved_remediations
+from storage.database import (
+    get_setting,
+    insert_event,
+    insert_remediation,
+    open_fingerprints,
+    review_remediation,
+    set_judge_result,
+    take_approved_remediations,
+)
+
+JUDGE_REVIEWER = "llm-judge"  # saved as reviewed_by when the judge approves a fix
 
 SEVERITY = {"malicious": "high", "suspicious": "medium"}
 
@@ -96,7 +110,7 @@ def write_and_save_fix(client: Client, decision: Decision, results: list[QueryRe
         verdict = "malicious" if any(f.verdict == "malicious" for f in findings) else "suspicious"
         # The attack: flagged processes in the new families, plus everything they started.
         attack = attack_processes([pid for pid in flagged if family_key(pid, processes, flagged) in new], processes)
-        fix = make_script(client, findings, results, attack)
+        fix, problems = make_script(client, findings, results, attack)
 
         # The database stores each remediation against the event that caused it.
         event_id = insert_event(
@@ -108,16 +122,37 @@ def write_and_save_fix(client: Client, decision: Decision, results: list[QueryRe
                 "fingerprints": list(new),
             },
         )
-        insert_remediation(
+        remediation_id = insert_remediation(
             event_id=event_id,
             title=fix.title,
             summary=fix.explanation,
             proposed_script=fix.script,
             severity=SEVERITY[verdict],
         )
+        judge(client, findings, attack, fix, problems, remediation_id)
     finally:
         with _lock:
             _in_progress.difference_update(new)
+
+
+def judge(client: Client, findings: list[Finding], attack: list[dict], fix, problems: list[str], remediation_id: int):
+    """Ask the LLM judge about a new fix, save what it said, and auto-approve if allowed."""
+    try:
+        verdict = judge_fix(client, findings, attack, fix)
+    except Exception as e:  # noqa: BLE001  (a failed judge just leaves the fix for a person)
+        print(f"{client.hostname}: the judge failed ({e}); fix #{remediation_id} waits for a person")
+        return
+
+    reason = f"{verdict.risk} risk. {verdict.reason}"
+    if problems and verdict.decision == "approve":
+        reason += " (Not auto-approved: the automatic checks still report problems.)"
+    set_judge_result(remediation_id, verdict.decision, reason)
+
+    if verdict.decision == "approve" and not problems and get_setting("auto_approve", False):
+        review_remediation(remediation_id, "approved", JUDGE_REVIEWER)
+        print(f"{client.hostname}: fix #{remediation_id} auto-approved by the judge")
+    else:
+        print(f"{client.hostname}: judge says {verdict.decision} for fix #{remediation_id}")
 
 
 def approved_scripts(client: Client) -> list[Remediation]:
