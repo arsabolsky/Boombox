@@ -17,7 +17,7 @@ before the client runs it.
 .
 ├── client/              # Runs on monitored machines
 │   ├── linux            # Go
-│   └── windows          # Go and Python implementations
+│   └── windows          # Go 
 ├── server/
 │   ├── client-api/      # Python: what clients talk to, plus the AI
 │   ├── dashboard-api/   # Go: what the dashboard talks to

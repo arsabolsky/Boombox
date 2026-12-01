@@ -24,6 +24,13 @@ $nssmArchive = Join-Path $env:USERPROFILE "Downloads\nssm.zip"
 $nssmInstallRoot = "C:\Program Files"
 $nssmExecutable = Join-Path $nssmInstallRoot "$nssmVersionDirectory\win64\nssm.exe"
 
+$osqueryVersion = "5.24.1"
+$osqueryUrl = "https://github.com/osquery/osquery/releases/download/$osqueryVersion/osquery-$osqueryVersion.msi"
+$osqueryInstaller = Join-Path $env:USERPROFILE "Downloads\osquery.msi"
+$osqueryInstallLog = Join-Path $env:USERPROFILE "Downloads\osquery-install.log"
+$osqueryExecutable = "C:\Program Files\osquery\osqueryi.exe"
+
+
 function Download-File {
     param(
         [Parameter(Mandatory)]
@@ -85,6 +92,26 @@ if (-not (Test-Path -LiteralPath $nssmExecutable -PathType Leaf)) {
 
 if (-not (Test-Path -LiteralPath $nssmExecutable -PathType Leaf)) {
     throw "NSSM was not found after extraction: $nssmExecutable"
+}
+
+if (-not (Test-Path -LiteralPath $osqueryExecutable -PathType Leaf)) {
+    Download-File -Url $osqueryUrl -Destination $osqueryInstaller
+
+    Write-Host "Installing osquery $osqueryVersion..."
+    $osqueryInstallation = Start-Process msiexec.exe `
+        -ArgumentList "/i `"$osqueryInstaller`" /qn /norestart /L*v `"$osqueryInstallLog`"" `
+        -Wait `
+        -PassThru
+
+    if ($osqueryInstallation.ExitCode -notin 0, 3010) {
+        throw "osquery installation failed with exit code $($osqueryInstallation.ExitCode). See $osqueryInstallLog"
+    }
+} else {
+    Write-Host "osquery is already installed."
+}
+
+if (-not (Test-Path -LiteralPath $osqueryExecutable -PathType Leaf)) {
+    throw "osquery was not found after installation: $osqueryExecutable"
 }
 
 Write-Host ""
