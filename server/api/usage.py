@@ -79,3 +79,43 @@ def summary(days):
         {"purpose": r[0], "model": r[1], "calls": r[2], "input_tokens": r[3], "output_tokens": r[4], "cost_usd": round(r[5], 6)}
         for r in rows
     ]
+
+
+def averages(days):
+    """Two easy-to-read numbers for the last `days` days:
+    - per_fix: what writing one fix costs (OpenAI writing it + the judge). The judge runs
+      once per fix, so its number of calls is the number of fixes.
+    - triage_per_client_hour: what Jev costs for one client during an hour it was running.
+    """
+    db = open_db()
+    since = f"-{days} days"
+    fix_cost, judge_cost, judge_calls, fix_calls = db.execute(
+        """
+        SELECT
+            COALESCE(SUM(CASE WHEN purpose = 'fix' THEN cost_usd END), 0),
+            COALESCE(SUM(CASE WHEN purpose = 'judge' THEN cost_usd END), 0),
+            COUNT(CASE WHEN purpose = 'judge' THEN 1 END),
+            COUNT(CASE WHEN purpose = 'fix' THEN 1 END)
+        FROM ai_usage WHERE created_at >= datetime('now', ?)
+        """,
+        (since,),
+    ).fetchone()
+    triage = db.execute(
+        """
+        SELECT AVG(hour_cost) FROM (
+            SELECT SUM(cost_usd) AS hour_cost
+            FROM ai_usage
+            WHERE purpose = 'triage' AND created_at >= datetime('now', ?)
+            GROUP BY client_id, strftime('%Y-%m-%d %H', created_at)
+        )
+        """,
+        (since,),
+    ).fetchone()[0]
+    db.close()
+
+    fixes = judge_calls or fix_calls  # older runs had no judge
+    per_fix = (fix_cost + judge_cost) / fixes if fixes else None
+    return {
+        "per_fix_usd": round(per_fix, 6) if per_fix is not None else None,
+        "triage_per_client_hour_usd": round(triage, 6) if triage is not None else None,
+    }

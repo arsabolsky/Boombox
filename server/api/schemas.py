@@ -299,4 +299,6 @@ class UsageRow(BaseModel):
 class UsageSummary(BaseModel):
     days: int
     total_cost_usd: float
+    per_fix_usd: float | None  # OpenAI writing one fix + the judge grading it
+    triage_per_client_hour_usd: float | None  # Jev, for one client during an hour it was running
     rows: list[UsageRow]

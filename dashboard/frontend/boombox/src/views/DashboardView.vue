@@ -32,8 +32,8 @@ async function loadUsage() {
   }
 }
 watch([range, () => store.lastLoaded], loadUsage, { immediate: true })
-const money = (n: number) => (n < 0.01 && n > 0 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`)
-const fixCalls = computed(() => usage.value?.rows.filter((r) => r.purpose === 'fix').reduce((n, r) => n + r.calls, 0) ?? 0)
+// AI calls cost fractions of a cent, so show 4 decimals under $1.
+const money = (n: number) => (n < 1 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`)
 
 // ---- API health -----------------------------------------------------------
 const latency = ref<number | null>(null)
@@ -247,13 +247,19 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
               <td class="num">{{ money(r.cost_usd) }}</td>
             </tr>
             <tr class="total">
-              <td colspan="4">
-                Total<span v-if="fixCalls" class="muted"> · {{ money(usage.total_cost_usd / fixCalls) }} per fix written, including triage</span>
-              </td>
+              <td colspan="4">Total</td>
               <td class="num">{{ money(usage.total_cost_usd) }}</td>
             </tr>
           </tbody>
         </table>
+        <p v-if="usage && usage.rows.length" class="muted averages">
+          <span v-if="usage.per_fix_usd !== null">
+            <strong>{{ money(usage.per_fix_usd) }}</strong> per fix (OpenAI writing it + the judge)
+          </span>
+          <span v-if="usage.triage_per_client_hour_usd !== null">
+            <strong>{{ money(usage.triage_per_client_hour_usd) }}</strong> triage per client per hour it's running (Jev)
+          </span>
+        </p>
       </section>
 
       <section class="panel panel--wide">
@@ -468,6 +474,15 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
   .tiles {
     grid-template-columns: 1fr;
   }
+}
+.averages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 12px 0 0;
+}
+.averages strong {
+  color: var(--text);
 }
 .total td {
   font-weight: 600;

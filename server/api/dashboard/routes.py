@@ -64,6 +64,7 @@ from storage.database import (
     update_client_query,
     update_remediation_script,
 )
+from usage import averages as usage_averages
 from usage import summary as usage_summary
 
 router = APIRouter(prefix="/api/v1", tags=["dashboard"])
@@ -128,7 +129,8 @@ def change_settings(body: Settings):
 def usage(days: int = Query(7, ge=1, le=365)):
     """AI calls in the last `days` days with their estimated cost, by purpose and model."""
     rows = usage_summary(days)
-    return UsageSummary(days=days, total_cost_usd=round(sum(r["cost_usd"] for r in rows), 6), rows=rows)
+    total = round(sum(r["cost_usd"] for r in rows), 6)
+    return UsageSummary(days=days, total_cost_usd=total, rows=rows, **usage_averages(days))
 
 
 # ----- Fix scripts ----------------------------------------------------------------

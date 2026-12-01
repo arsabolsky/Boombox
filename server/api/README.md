@@ -200,7 +200,9 @@ running Boombox (Compose mounts `~/.boombox` into the API). It's kept outside th
 database, so resetting Boombox (`demo/start.sh`, `docker compose down -v`) never deletes it,
 and every Boombox stack on that computer adds to the same file. Each row has the step (`triage`, `fix` or `judge`), model,
 tokens and an estimated cost from `PRICES` in `usage.py`. The dashboard's Dashboard page
-shows the totals ("AI cost"), and so does `GET /api/v1/usage?days=7`. Update `PRICES` when
+shows the totals ("AI cost"), and so does `GET /api/v1/usage?days=7`, along with two averages:
+the cost **per fix** (OpenAI writing it + the judge) and **triage per client per hour** it's
+running (Jev). Update `PRICES` when
 you change models or prices change.
 
 ## Good to know

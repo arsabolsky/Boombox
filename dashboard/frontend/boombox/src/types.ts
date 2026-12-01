@@ -77,6 +77,10 @@ export interface NewRemediation {
 export interface UsageSummary {
   days: number
   total_cost_usd: number
+  /** OpenAI writing one fix + the judge grading it. */
+  per_fix_usd: number | null
+  /** Jev triage for one client during an hour it was running. */
+  triage_per_client_hour_usd: number | null
   rows: {
     purpose: 'triage' | 'fix' | 'judge' | string
     model: string
