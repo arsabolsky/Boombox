@@ -154,19 +154,24 @@ it's denied or executed, anything still flagged gets a new fix on the next poll.
 ```mermaid
 flowchart LR
     subgraph Proxmox["Proxmox host (us-heritage-1)"]
-        S["CYBER-344-Server<br/>Linux VM, CPU type 'host'<br/>Docker Compose: client API,<br/>dashboard API, website, PostgreSQL"]
-        L["cyber-344<br/>Linux client VM"]
-        W["DESKTOP-S3G51BE<br/>Windows client VM"]
+        subgraph node1
+            R["Router Container<br/>"]
+            W["DESKTOP-S3G51BE<br/>Windows client VM"]
+        end
+
+        subgraph node2
+            S["CYBER-344-Server<br/>Linux VM, CPU type 'host'<br/>Docker Compose: client API,<br/>dashboard API, website, PostgreSQL"]
+            L["cyber-344<br/>Linux client VM"]
+        end
+
     end
-    T(("Tailscale<br/>network"))
+    T(("Tailscale<br/>Network"))
     TEAM(["Team laptops"])
     L -- ":8080" --> S
     W -- ":8080" --> S
-    TEAM -- ":80 dashboard" --> S
-    S --- T
-    L --- T
-    W --- T
     TEAM --- T
+    T --- R
+
 ```
 
 Each machine is a VM on a small Proxmox server, and the team reaches them over Tailscale.
