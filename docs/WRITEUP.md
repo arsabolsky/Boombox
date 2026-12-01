@@ -509,9 +509,5 @@ attacker's connection close.
 **Demo**
 - netcat (OpenBSD), cowsay and figlet, from the Ubuntu package archive: https://packages.ubuntu.com/
 
-**Development assistance**
-- Claude Code (Anthropic), an AI coding assistant, helped write and test code and
-  documentation: https://www.anthropic.com/claude-code
-
 **Diagrams**
 - Mermaid (the diagrams in this document): https://mermaid.js.org/
