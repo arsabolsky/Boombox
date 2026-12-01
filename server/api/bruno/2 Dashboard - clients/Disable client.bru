@@ -1,0 +1,18 @@
+meta {
+  name: Disable client
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/clients/{{clientId}}/disable
+  body: none
+  auth: none
+}
+
+docs {
+  POST /api/v1/clients/{client_id}/disable
+
+  Stop serving a client: it gets a 403 on every request, so it runs no new queries or fixes.
+  Its history stays, and it can be enabled again.
+}

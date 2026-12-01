@@ -1,0 +1,23 @@
+meta {
+  name: Default queries (catalog)
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/default-queries?os=linux
+  body: none
+  auth: none
+}
+
+params:query {
+  os: linux
+}
+
+docs {
+  GET /api/v1/default-queries
+
+  The ready-made queries for an OS. add_on_register ones are given to every new client.
+
+  os is linux or windows.
+}

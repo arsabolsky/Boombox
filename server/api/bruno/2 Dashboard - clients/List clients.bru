@@ -1,0 +1,17 @@
+meta {
+  name: List clients
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/endpoints
+  body: none
+  auth: none
+}
+
+docs {
+  GET /api/v1/endpoints
+
+  Every registered client, sorted by hostname, with the counts the dashboard shows.
+}

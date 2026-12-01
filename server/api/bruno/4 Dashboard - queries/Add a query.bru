@@ -1,0 +1,35 @@
+meta {
+  name: Add a query
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/client-queries
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "client_id": "{{clientId}}",
+    "query_name": "listening_ports",
+    "query_configuration": {
+      "query": "SELECT pid, port, address FROM listening_ports",
+      "source": "custom"
+    },
+    "enabled": true
+  }
+}
+
+script:post-response {
+  bru.setVar("queryId", res.body.query_id);
+}
+
+docs {
+  POST /api/v1/client-queries
+
+  Give one client a query. Put the SQL in query_configuration.query. Names are unique per client.
+
+  Saves the new query's id as queryId.
+}

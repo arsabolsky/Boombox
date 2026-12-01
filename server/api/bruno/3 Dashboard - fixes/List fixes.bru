@@ -1,0 +1,23 @@
+meta {
+  name: List fixes
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/remediations
+  body: none
+  auth: none
+}
+
+script:post-response {
+  if (res.body.length) bru.setVar("remediationId", res.body[0].id);
+}
+
+docs {
+  GET /api/v1/remediations
+
+  Every fix script, newest first.
+
+  Saves the newest fix's id as remediationId.
+}

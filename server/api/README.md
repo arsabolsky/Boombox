@@ -8,6 +8,10 @@ approved scripts by polling for them.
 Run it with the rest of the stack: `docker compose up --build` from the repo root, then open
 http://localhost:8080/docs.
 
+To try the endpoints in [Bruno](https://www.usebruno.com/), open the collection in
+`bruno/` (Bruno: Open Collection, pick that folder). It has one request per endpoint with
+example bodies. Run **1 Client → Register** first: it saves the client_id for the rest.
+
 ## Files
 
 | File | What it does |
@@ -27,6 +31,7 @@ http://localhost:8080/docs.
 | `dashboard/routes.py` | The dashboard's endpoints: clients (disable/enable), fix script review, each client's queries. |
 | `analysis/checks.py` | Checks each fix script before saving it: bash (bash -n, ShellCheck, read-only variables) and PowerShell (built-in variables, common mistakes). |
 | `storage/database.py` | All the SQL (Aidan). |
+| `bruno/` | A Bruno collection with an example request for every endpoint. |
 
 ## For the clients (Kade, Mateo)
 

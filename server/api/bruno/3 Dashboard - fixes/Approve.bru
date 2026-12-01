@@ -1,0 +1,23 @@
+meta {
+  name: Approve
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/remediations/{{remediationId}}/approve
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "reviewed_by": "dashboard"
+  }
+}
+
+docs {
+  POST /api/v1/remediations/{remediation_id}/approve
+
+  Approve a fix script. The client gets it on its next poll and runs it once.
+}

@@ -1,0 +1,24 @@
+meta {
+  name: Turn auto-approve on or off
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/api/v1/settings
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "auto_approve": false
+  }
+}
+
+docs {
+  PUT /api/v1/settings
+
+  Turn auto-approve on or off. When on, a new AI fix the LLM judge approves (and that
+  passed the automatic checks) is approved right away; everything else waits for a person.
+}

@@ -1,0 +1,36 @@
+meta {
+  name: Write a custom remediation script
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/remediations
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "client_id": "{{clientId}}",
+    "title": "Kill reverse shell",
+    "severity": "high",
+    "summary": "bash connected to 203.0.113.7:4444",
+    "proposed_script": "#!/usr/bin/env bash\npkill -f 203.0.113.7\n",
+    "created_by": "bruno"
+  }
+}
+
+script:post-response {
+  bru.setVar("remediationId", res.body.id);
+}
+
+docs {
+  POST /api/v1/remediations
+
+  Write a fix script by hand for one client. It starts as pending_review, like the AI's.
+
+  Every fix belongs to an event, so this saves a "manual" event for the client first.
+
+  Saves the new fix's id as remediationId.
+}
