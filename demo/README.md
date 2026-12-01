@@ -11,6 +11,7 @@ your machine:
 | File | What it does |
 |---|---|
 | `start.sh` | Fresh start: empties the database, starts Boombox, the victim and the attacker |
+| `herdr-demo.sh` | In herdr: runs `start.sh`, opens a "Boombox demo" tab with the victim and attacker panes and the dashboard, and copies the attack to the clipboard |
 | `victim-screen.sh` | Shows the victim's "hacked screen" |
 | `attacker-listen.sh` | The attacker's listener; the reverse shell connects here |
 | `funny-messages.txt` | The line to paste into the attacker shell to post cowsay messages |
@@ -18,6 +19,13 @@ your machine:
 | `compose.yaml`, `Dockerfile`, `victim.sh`, `client.py` | How the two machines are built |
 
 ## Live demo, in order
+
+**With herdr:** run `./herdr-demo.sh` from a herdr pane. It does steps 1–3 for you: the
+victim is on the left, the attacker on the right (already connected), and the dashboard
+opens in your browser. The attack from `funny-messages.txt` is copied to your clipboard:
+paste it into the attacker pane for step 4.
+
+**Without herdr:**
 
 Use two terminals (or panes), both in this folder.
 
