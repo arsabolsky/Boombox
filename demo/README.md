@@ -38,8 +38,10 @@ Use two terminals (or panes), both in this folder.
 4. **Attacker terminal:** paste the line from `funny-messages.txt` and press Enter.
    Animals with "HACKED!" messages appear in the victim terminal every 3 seconds.
 5. **Browser:** open http://localhost. Within about a minute a fix appears under
-   "Awaiting review" (refresh if needed). Open it, show the explanation and the script,
-   then click **Approve & deploy**.
+   "Awaiting review" (refresh if needed). When the new fix is saved, Boombox also sends
+   the Discord webhook an alert with its title, severity, and affected host. Check the
+   configured Discord channel, then open the fix, show the explanation and script, and
+   click **Approve & deploy**.
 6. **Watch both terminals.** Within about 20 seconds the animals stop, and the attacker
    terminal drops back to your own prompt: the connection is closed.
 
@@ -54,3 +56,5 @@ To run it again: `./start.sh`, then start from step 2. When you're done: `./stop
 - **Start the victim screen after the messages:** it only shows what comes after it starts.
 
 The AI keys (`TYPESAFE_API_KEY`, `OPENAI_API_KEY`) must be in the repo root's `.env`.
+Set `DISCORD_WEBHOOK_URL` in that same file to receive the demo alert. The demo uses the
+main API stack, which passes this setting to the API container.
