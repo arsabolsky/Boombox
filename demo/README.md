@@ -40,8 +40,9 @@ Use two terminals (or panes), both in this folder.
 5. **Browser:** open http://localhost. Within about a minute a fix appears under
    "Awaiting review" (refresh if needed). When the new fix is saved, Boombox also sends
    the Discord webhook an alert with its title, severity, and affected host. Check the
-   configured Discord channel, then open the fix, show the explanation and script, and
-   click **Approve & deploy**.
+   configured Discord channel, then open the fix, show the explanation, the LLM judge's
+   verdict and the script, and click **Approve & deploy**. (With **Auto-approve** on at
+   the top of the Review page, a fix the judge approves is approved for you.)
 6. **Watch both terminals.** Within about 20 seconds the animals stop, and the attacker
    terminal drops back to your own prompt: the connection is closed.
 
