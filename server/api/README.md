@@ -27,6 +27,7 @@ example bodies. Run **1 Client → Register** first: it saves the client_id for 
 | `analysis/judge.py` | The LLM judge: a second OpenAI call grades each fix (approve / needs review, risk, reason). |
 | `usage.py` | Simple AI cost tracking: one row per AI call in `~/.boombox/ai-costs.db` (SQLite), with prices per model. |
 | `remediation/save.py` | Saves fix scripts, asks the judge, auto-approves if that's on, and hands out approved ones. |
+| `remediation/discord.py` | Posts a formatted Discord embed for each newly saved alert when `DISCORD_WEBHOOK_URL` is configured; severity controls its color and icon. |
 | `remediation/routes.py` | Poll for approved fix scripts. |
 | `dashboard/routes.py` | The dashboard's endpoints: clients (disable/enable), fix script review, each client's queries. |
 | `analysis/checks.py` | Checks each fix script before saving it: bash (bash -n, ShellCheck, read-only variables) and PowerShell (built-in variables, common mistakes). |
@@ -157,6 +158,10 @@ curl -s localhost:8080/api/v1/poll/remediations -H "X-Client-Id: <client_id>"
 
 `POST /api/v1/results` needs the AI keys on the server. Without them it answers 503, which
 still tells you your request was in the right format (a wrong format gets a 422).
+
+To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. The
+API posts a notification after saving each newly generated remediation; a missing or
+unavailable webhook does not interrupt alert processing.
 
 ## For the dashboard
 

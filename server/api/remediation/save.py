@@ -34,6 +34,7 @@ import threading
 
 from analysis.judge import judge_fix
 from analysis.remediation import make_script
+from remediation.discord import notify_discord
 from schemas import Client, Decision, Finding, QueryResult, Remediation
 from storage.database import (
     get_setting,
@@ -129,6 +130,7 @@ def write_and_save_fix(client: Client, decision: Decision, results: list[QueryRe
             proposed_script=fix.script,
             severity=SEVERITY[verdict],
         )
+        notify_discord(fix.title, SEVERITY[verdict], client.hostname)
         judge(client, findings, attack, fix, problems, remediation_id)
     finally:
         with _lock:
