@@ -25,6 +25,7 @@ example bodies. Run **1 Client → Register** first: it saves the client_id for 
 | `triage/decision.py` | Asks Jev whether each row is benign, suspicious or malicious. |
 | `analysis/remediation.py` | Asks OpenAI to write a fix script. |
 | `analysis/judge.py` | The LLM judge: a second OpenAI call grades each fix (approve / needs review, risk, reason). |
+| `ai.py` | Sends a prompt to the AI and gets structured output back: OpenAI by default, or GitHub Copilot (`AI_PROVIDER=copilot`). |
 | `usage.py` | Simple AI cost tracking: one row per AI call in `~/.boombox/ai-costs.db` (SQLite), with prices per model. |
 | `remediation/save.py` | Saves fix scripts, asks the judge, auto-approves if that's on, and hands out approved ones. |
 | `remediation/discord.py` | Posts a formatted Discord embed for each newly saved alert when `DISCORD_WEBHOOK_URL` is configured; severity controls its color and icon. |
@@ -229,6 +230,54 @@ What we measured (December 1, with one client sending only the `processes` query
 - Cheaper triage (not built yet): send only rows that are new or changed since the last
   poll, or send the instructions once per request instead of once per row.
 
+## Running on GitHub Copilot instead of OpenAI
+
+Boombox can use your GitHub Copilot plan (for example the free Student plan) instead of
+paying OpenAI and TypeSafe. It talks to Copilot through the official
+[Copilot SDK](https://github.com/github/copilot-sdk) (`microsoft-copilot-sdk` on PyPI),
+in `ai.py`. OpenAI stays the default; nothing changes unless you set these in `.env`:
+
+| Variable | Set it to | What it does |
+|---|---|---|
+| `AI_PROVIDER` | `copilot` | The fix writer and the judge use Copilot (default `openai`). |
+| `TRIAGE_PROVIDER` | `copilot` | Triage uses Copilot instead of Jev (default `jev`). Read the limits below first. |
+| `COPILOT_MODEL` | `auto` | Student and Free plans can only use `auto` (Copilot picks the model). Paid plans can name one. |
+| `COPILOT_GITHUB_TOKEN` | a token | Which GitHub account (and Copilot plan) pays. |
+
+Then `docker compose up --build`. Keys you no longer use (`OPENAI_API_KEY`,
+`TYPESAFE_API_KEY`) can stay blank.
+
+**Making the token:** GitHub, Settings → Developer settings → Personal access tokens →
+Fine-grained tokens → Generate new token. Resource owner: your own account. Under
+Permissions, Account tab, add **Copilot Requests**. Nothing else is needed. Paste the
+`github_pat_...` token into `COPILOT_GITHUB_TOKEN` in `.env` (never commit it). For quick
+local tests, `gh auth token` also works. Classic `ghp_` tokens do **not** work. Outside
+Docker you can leave it blank and the SDK uses your `gh` login.
+
+**How it works:** every call starts a small Copilot runtime process (downloaded into the
+image by the Dockerfile; no Node.js or Copilot CLI needed) with all of Copilot's agent tools
+turned off (no shell, files or web), our instructions as the whole system prompt, and a JSON
+schema for the answer. The data comes from possibly hacked machines, so Copilot only ever
+gets text in and gives JSON out.
+
+**Limits (December 2026, check
+[GitHub's billing docs](https://docs.github.com/en/copilot/concepts/billing/usage-based-billing-for-individuals)):**
+- Copilot is billed in **AI credits** (1 credit = $0.01) by tokens. The Student plan gets
+  **200 credits a month** (about $2 worth), reset on the 1st; when they run out, calls fail
+  until the reset (or you add a budget). Check what's left on github.com → Settings → Copilot.
+- The AI cost page shows Copilot calls as `copilot/<model>` with the cost the SDK reports,
+  so you can see how fast credits go. What we measured with `auto`: a fix about 0.12 credits,
+  a judge about 0.04, triage about 0.01 for 3 rows.
+- **Triage on Copilot burns credits fast**: it runs on every poll. A machine with 200
+  processes polling every 10 s would use the Student plan's month of credits in hours. Use
+  it only for demos with few rows or slow polling; Jev (or OpenAI-compatible APIs later) is
+  the long-term option.
+- Each call starts the runtime first, so it adds a few seconds (we saw 6–20 s per call).
+- GitHub also has rate limits for Copilot that it doesn't publish; heavy use can get
+  temporarily refused.
+
+To check it works: from this folder, `uv run python ai.py` (asks Copilot what 2+2 is).
+
 ## Good to know
 
 - **The client_id is the only "login".** This is a proof of concept. The dashboard
@@ -242,6 +291,7 @@ What we measured (December 1, with one client sending only the `processes` query
 - **Fix scripts run as whatever user the client runs as.** Only approved scripts are handed out.
 - **To change the AI:** `triage/decision.py` and `analysis/remediation.py` each have one
   function (`decide` and `make_script`). Change what's inside; keep the inputs and outputs.
+  To switch between OpenAI and GitHub Copilot, just set `AI_PROVIDER` (see above).
 - **To add a package:** run `uv add <package>` here, then commit `pyproject.toml` and `uv.lock`.
 - **Running without Docker:** start the database (`docker compose up database`), then from
   this folder with the variables from `.env` exported: `uv run uvicorn main:app --reload --port 8080`.

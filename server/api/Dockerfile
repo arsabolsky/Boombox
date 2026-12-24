@@ -12,6 +12,9 @@ ENV PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --locked
+# The GitHub Copilot runtime (only used when AI_PROVIDER or TRIAGE_PROVIDER is "copilot").
+# Downloaded now so the first Copilot call doesn't have to; no Node.js or Copilot CLI needed.
+RUN uv run --locked python -m copilot download-runtime
 COPY . .
 
 CMD ["uv", "run", "--locked", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080"]

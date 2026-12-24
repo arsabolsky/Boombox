@@ -13,12 +13,11 @@ import json
 import os
 from typing import Literal
 
-from openai import OpenAI
 from pydantic import BaseModel
 
+from ai import ask
 from analysis.remediation import OPENAI_MODEL, Fix
 from schemas import Client, Finding
-from usage import record
 
 JUDGE_MODEL = os.getenv("JUDGE_MODEL") or OPENAI_MODEL  # blank means the same model as the fix writer
 
@@ -67,12 +66,5 @@ def judge_fix(client: Client, findings: list[Finding], attack: list[dict], fix: 
         "attack_processes": [{k: p.get(k) for k in ("pid", "parent", "cmdline")} for p in attack],
         "fix": {"title": fix.title, "explanation": fix.explanation, "script": fix.script},
     }
-    response = OpenAI().responses.parse(
-        model=JUDGE_MODEL,
-        instructions=INSTRUCTIONS,
-        input=json.dumps(details, indent=2),
-        reasoning={"effort": "low"},
-        text_format=Verdict,
-    )
-    record("judge", JUDGE_MODEL, response.usage.input_tokens, response.usage.output_tokens, client.client_id)
-    return response.output_parsed
+    # OpenAI, or GitHub Copilot when AI_PROVIDER=copilot (see ai.py).
+    return ask("judge", JUDGE_MODEL, INSTRUCTIONS, json.dumps(details, indent=2), Verdict, "low", client.client_id)

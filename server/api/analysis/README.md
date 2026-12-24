@@ -17,3 +17,6 @@ The remediation model writes one fix script for the findings, and the LLM judge 
   structured output: `approve` or `needs_review`, a risk level and a reason. It approves
   only narrow scripts that quarantine instead of deleting; when in doubt it says
   `needs_review`. `remediation/save.py` uses the verdict for auto-approve.
+- Both send their prompt through `../ai.py`, so `AI_PROVIDER=copilot` makes them use GitHub
+  Copilot instead of OpenAI (see `server/api/README.md`, **Running on GitHub Copilot instead
+  of OpenAI**).

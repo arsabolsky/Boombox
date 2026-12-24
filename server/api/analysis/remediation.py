@@ -15,12 +15,11 @@ person approves or denies it on the dashboard, and only then does the client run
 import json
 import os
 
-from openai import OpenAI
 from pydantic import BaseModel
 
+from ai import ask
 from analysis.checks import check_script
 from schemas import Client, Finding, QueryResult
-from usage import record
 
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.1-sol")
 REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low")  # minimal, low, medium or high
@@ -126,12 +125,5 @@ def make_script(
 
 
 def ask_openai(text: str, instructions: str, client_id: str) -> Fix:
-    response = OpenAI().responses.parse(
-        model=OPENAI_MODEL,
-        instructions=instructions,
-        input=text,
-        reasoning={"effort": REASONING_EFFORT},
-        text_format=Fix,
-    )
-    record("fix", OPENAI_MODEL, response.usage.input_tokens, response.usage.output_tokens, client_id)
-    return response.output_parsed
+    """Ask the AI for a Fix: OpenAI, or GitHub Copilot when AI_PROVIDER=copilot (see ai.py)."""
+    return ask("fix", OPENAI_MODEL, instructions, text, Fix, REASONING_EFFORT, client_id)
