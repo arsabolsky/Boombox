@@ -273,6 +273,9 @@ gets text in and gives JSON out.
   it only for demos with few rows or slow polling; Jev (or OpenAI-compatible APIs later) is
   the long-term option.
 - Each call starts the runtime first, so it adds a few seconds (we saw 6–20 s per call).
+- Triage on Copilot is slow: rows go 100 at a time and each request takes 6–20 s, so a
+  big snapshot can take longer than the client waits for an answer (120–180 s). If Copilot
+  leaves a row out, the poll fails (like Jev) rather than calling that row benign.
 - GitHub also has rate limits for Copilot that it doesn't publish; heavy use can get
   temporarily refused.
 

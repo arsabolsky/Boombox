@@ -51,7 +51,7 @@ def ask_copilot(purpose, instructions, text, schema, client_id):
     """Ask GitHub Copilot and return an instance of `schema`. Tries once more if the reply doesn't fit."""
     try:
         return asyncio.run(_copilot_call(purpose, instructions, text, schema, client_id))
-    except ValueError:  # no answer, or JSON that doesn't fit the schema (ValidationError)
+    except (ValueError, RuntimeError):  # no answer, or JSON that doesn't fit the schema
         return asyncio.run(_copilot_call(purpose, instructions, text, schema, client_id))
 
 
