@@ -12,10 +12,9 @@ Who the client is comes from auth.py (the X-Client-Id header).
 These endpoints only ever return that client's own data.
 """
 
-import os
-
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
+from ai import keys_missing
 from auth import current_client
 from ingest.queries import add_default_queries, queries_for
 from remediation.save import write_and_save_fix
@@ -59,11 +58,12 @@ def results(body: Results, background: BackgroundTasks, client: Client = Depends
     written in the background (it can take a minute or two) and saved for a person
     to review on the dashboard. The client doesn't need to wait for it.
     """
-    if not (os.getenv("TYPESAFE_API_KEY") and os.getenv("OPENAI_API_KEY")):
+    missing = keys_missing()
+    if missing:
         raise HTTPException(
             status_code=503,
             detail="Your request was valid, but this server has no AI keys "
-            "(TYPESAFE_API_KEY and OPENAI_API_KEY), so it can't check results.",
+            f"({' and '.join(missing)}), so it can't check results.",
         )
 
     record_client_activity(client.client_id)

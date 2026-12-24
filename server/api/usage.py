@@ -18,6 +18,10 @@ PRICES = {
     "gpt-6-luna": (0.10, 0.50),
     "gpt-5": (1.25, 10.00),
     "jev": (0.042, 0.0),
+    # GitHub Copilot (AI_PROVIDER / TRIAGE_PROVIDER = copilot, saved as "copilot/<model>") is
+    # paid in Copilot AI credits from your plan, not here. ai.py records the cost the SDK
+    # reports instead (1 credit = $0.01), so these prices are never used.
+    "copilot": (0, 0),
 }
 
 
@@ -39,13 +43,15 @@ def open_db():
     return db
 
 
-def record(purpose, model, input_tokens, output_tokens, client_id=None):
-    """Save one AI call. purpose is "triage", "fix" or "judge"."""
+def record(purpose, model, input_tokens, output_tokens, client_id=None, cost_usd=None):
+    """Save one AI call. purpose is "triage", "fix" or "judge". cost_usd, if given, replaces the estimate."""
     if model.startswith("jev"):
         price_in, price_out = PRICES["jev"]
     else:
         price_in, price_out = PRICES.get(model, (0, 0))
     cost = (input_tokens * price_in + output_tokens * price_out) / 1_000_000
+    if cost_usd is not None:
+        cost = cost_usd
 
     try:
         db = open_db()
