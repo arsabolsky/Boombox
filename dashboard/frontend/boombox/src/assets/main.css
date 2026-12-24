@@ -31,7 +31,52 @@
   --chart-grid: #222a35;
   --chart-axis: #3a4350;
 
+  /* text on colored buttons, scripts, client types */
+  --on-accent: #ffffff;
+  --on-approved: #05140a;
+  --code-text: #d6e2f0;
+  --type-linux: #e3b341;
+  --type-windows: #58a6ff;
+
   --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Fira Code', Menlo, Consolas, monospace;
+
+  /* native controls (inputs, selects, scrollbars) follow the theme too */
+  color-scheme: dark;
+}
+
+/* Light theme: used when the computer is set to light mode, and switches live. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f8fa;
+    --surface: #ffffff;
+    --code-bg: #f3f5f8;
+    --border: #d0d7de;
+
+    --text: #1f2328;
+    --muted: #59636e;
+
+    --accent: #0969da;
+
+    --sev-critical: #cf222e;
+    --sev-high: #bc4c00;
+    --sev-medium: #9a6700;
+    --sev-low: #0969da;
+
+    --status-pending: #9a6700;
+    --status-approved: #1a7f37;
+    --status-denied: #cf222e;
+
+    --chart-pending: #8c959f;
+    --chart-grid: #e6e9ed;
+    --chart-axis: #c3c9d0;
+
+    --on-approved: #ffffff;
+    --code-text: #1f2328;
+    --type-linux: #9a6700;
+    --type-windows: #0969da;
+
+    color-scheme: light;
+  }
 }
 
 *,

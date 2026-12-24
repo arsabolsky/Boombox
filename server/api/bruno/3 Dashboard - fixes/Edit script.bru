@@ -1,0 +1,23 @@
+meta {
+  name: Edit script
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/api/v1/remediations/{{remediationId}}/script
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "proposed_script": "#!/usr/bin/env bash\npkill -f 203.0.113.7\necho done\n"
+  }
+}
+
+docs {
+  PUT /api/v1/remediations/{remediation_id}/script
+
+  Replace the script before approving it. Only works while it is pending review.
+}

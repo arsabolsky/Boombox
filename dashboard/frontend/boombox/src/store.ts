@@ -1,8 +1,12 @@
 import { reactive } from 'vue'
-import type { Endpoint, Remediation } from './types'
+import type { Endpoint, NewRemediation, Remediation } from './types'
 import {
   approveRemediation,
+  createRemediation,
   denyRemediation,
+  getAutoApprove,
+  getRemediation,
+  setAutoApprove,
   listEndpoints,
   listRemediations,
   saveRemediationScript,
@@ -20,7 +24,10 @@ export const store = reactive({
   busy: false,
   error: null as string | null,
   usingMock: false,
-  reviewer: 'awhitby',
+  /** Saved as reviewed_by on every review. There's no login, so it's always the same. */
+  reviewer: 'dashboard',
+  /** When on, fixes the LLM judge approves are approved without a person (server setting). */
+  autoApprove: false,
   lastLoaded: null as Date | null,
 })
 
@@ -32,6 +39,7 @@ export async function load() {
     store.items = items
     store.endpoints = endpoints
     store.usingMock = apiState.usingMock
+    store.autoApprove = await getAutoApprove().catch(() => false)
     store.lastLoaded = new Date()
   } catch (e) {
     store.error = e instanceof Error ? e.message : String(e)
@@ -93,6 +101,42 @@ export async function saveScript(id: number, script: string): Promise<boolean> {
     return false
   } finally {
     store.busy = false
+  }
+}
+
+/**
+ * Re-read one fix from the server and update it everywhere, e.g. when it's opened, so
+ * its panel shows the current status (an approved fix becomes "executed" once its
+ * client picks it up). Quietly does nothing with demo data or if the request fails.
+ */
+export async function refreshRemediation(id: number) {
+  if (store.usingMock) return
+  try {
+    const fresh = await getRemediation(id)
+    const idx = store.items.findIndex((r) => r.id === id)
+    if (idx !== -1) store.items[idx] = fresh
+  } catch {
+    // keep what we have; the next full load will catch up
+  }
+}
+
+/**
+ * Save a fix written by hand, then reload so it shows up in the Review queue and the
+ * client's counts. Returns the new fix's id, or throws with the API's message.
+ */
+export async function addRemediation(body: Omit<NewRemediation, 'created_by'>): Promise<number> {
+  const { id } = await createRemediation({ ...body, created_by: store.reviewer })
+  await load()
+  return id
+}
+
+/** Turn auto-approve on or off on the server. */
+export async function changeAutoApprove(on: boolean) {
+  store.error = null
+  try {
+    store.autoApprove = await setAutoApprove(on)
+  } catch (e) {
+    store.error = e instanceof Error ? e.message : String(e)
   }
 }
 

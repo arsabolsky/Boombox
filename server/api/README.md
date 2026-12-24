@@ -1,0 +1,242 @@
+# Boombox API
+
+The one Python (FastAPI) API for both the clients and the dashboard. It hands out osquery
+queries, checks the results with Jev, has OpenAI write a fix script for anything bad, and
+saves it in the database. A person reviews it on the dashboard, and the client picks up
+approved scripts by polling for them.
+
+Run it with the rest of the stack: `docker compose up --build` from the repo root, then open
+http://localhost:8080/docs.
+
+To try the endpoints in [Bruno](https://www.usebruno.com/), open the collection in
+`bruno/` (Bruno: Open Collection, pick that folder). It has one request per endpoint with
+example bodies. Run **1 Client → Register** first: it saves the client_id for the rest.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `main.py` | Puts the app together, plus `GET /health`. Start reading here. |
+| `auth.py` | Works out which client is calling, from the `X-Client-Id` header. |
+| `schemas.py` | The JSON shapes going in and out. |
+| `ingest/routes.py` | Register, poll for queries, and send results. |
+| `ingest/queries.py` | The catalog of ready-made osquery queries for each OS. New clients get the standard ones. |
+| `triage/scope.py` | Rows never sent to Jev: the client's own requests, closed connections, Tailscale. |
+| `triage/decision.py` | Asks Jev whether each row is benign, suspicious or malicious. |
+| `analysis/remediation.py` | Asks OpenAI to write a fix script. |
+| `analysis/judge.py` | The LLM judge: a second OpenAI call grades each fix (approve / needs review, risk, reason). |
+| `usage.py` | Simple AI cost tracking: one row per AI call in `~/.boombox/ai-costs.db` (SQLite), with prices per model. |
+| `remediation/save.py` | Saves fix scripts, asks the judge, auto-approves if that's on, and hands out approved ones. |
+| `remediation/routes.py` | Poll for approved fix scripts. |
+| `dashboard/routes.py` | The dashboard's endpoints: clients (disable/enable), fix script review, each client's queries. |
+| `analysis/checks.py` | Checks each fix script before saving it: bash (bash -n, ShellCheck, read-only variables) and PowerShell (built-in variables, common mistakes). |
+| `storage/database.py` | All the SQL (Aidan). |
+| `bruno/` | A Bruno collection with an example request for every endpoint. |
+
+## For the clients (Kade, Mateo)
+
+### 1. Register once
+
+```bash
+curl -X POST localhost:8080/api/v1/clients -H "Content-Type: application/json" \
+  -d '{"hostname": "ubuntu-01", "os": "linux", "os_version": "Ubuntu 24.04.1 LTS"}'
+```
+
+```json
+{"client_id": "a7c55be4-b85b-4c7c-9666-82e863e4ea7f"}
+```
+
+All three fields are required:
+
+- `hostname`: the machine's name
+- `os`: `linux` or `windows`
+- `os_version`: the OS's "pretty name", e.g. `Ubuntu 24.04.1 LTS` or `Windows 11 Pro`
+
+Save the `client_id` it returns and send it on every other request:
+
+```
+X-Client-Id: a7c55be4-b85b-4c7c-9666-82e863e4ea7f
+```
+
+An unknown id gets a 401.
+
+### 2. Then repeat forever
+
+There are two things to poll. They can run in the same loop or in separate ones. Our
+clients poll every 10 seconds by default (set in each client's `.env`). Every results
+upload is a Jev call, so polling less often costs less: each row costs about $0.0000123 per
+poll (see **AI cost** below). Both need the `X-Client-Id` header.
+
+| Endpoint | Gives you | Then |
+|---|---|---|
+| `GET /api/v1/poll/queries` | osquery queries to run | run each one and `POST /api/v1/results` with the rows |
+| `GET /api/v1/poll/remediations` | approved fix scripts | run each one |
+
+### Queries
+
+**`GET /api/v1/poll/queries`** returns:
+
+```json
+[
+  {"name": "processes", "sql": "SELECT pid, parent, name, path, cmdline, uid, on_disk FROM processes"},
+  {"name": "cron_jobs", "sql": "SELECT command, path FROM crontab"}
+]
+```
+
+Run each one with osquery, e.g. `osqueryi --json "<sql>"`, and send all the rows back.
+
+Each client has its own list of queries. A new client starts with the standard ones for its
+OS (from `ingest/queries.py`); people then turn them on or off, edit them, or add more on the
+dashboard's Clients page. Only the ones turned on are handed out.
+
+**Results body** (`POST /api/v1/results`):
+
+```json
+{
+  "results": [
+    {"name": "processes", "rows": [{"pid": "4242", "name": "bash", "cmdline": "bash -i >& /dev/tcp/…"}]},
+    {"name": "cron_jobs", "rows": []},
+    {"name": "admin_users", "error": "no such table"}
+  ]
+}
+```
+
+- `name` is the query's name from `/poll/queries`.
+- `rows` is exactly what `osqueryi --json` printed. Don't convert anything.
+- If a query failed, send `error` instead of `rows`.
+
+The answer is the server's decision. If anything looked bad, a fix script is written in the
+background (OpenAI can take a minute or two), graded by the LLM judge, and waits for a
+person to approve it (or is approved right away if auto-approve is on and the judge
+approves it).
+
+```json
+{"verdict": "malicious", "findings": [{"query": "processes", "row": {"pid": "4242"}, "verdict": "malicious", "confidence": 0.98}]}
+```
+
+### Remediations
+
+**`GET /api/v1/poll/remediations`** returns the fix scripts a person approved:
+
+```json
+[
+  {"id": 2, "script": "#!/usr/bin/env bash\necho 'hello'\n"}
+]
+```
+
+Linux clients get bash scripts and Windows clients get PowerShell. Scripts are multi-line,
+so save each one to a file and run the file:
+
+- Linux: `bash /tmp/boombox-<id>.sh`
+- Windows: `powershell -ExecutionPolicy Bypass -File C:\Windows\Temp\boombox-<id>.ps1`
+
+**Each script is sent once.** As soon as `/poll/remediations` hands it to you, the server
+marks it executed, so save it and run it right away. If your client crashes before running it, the
+script is not sent again.
+
+### Trying it by hand
+
+The database starts empty, so register a client first. The easiest way is the browser page
+at http://localhost:8080/docs, where every endpoint has a "Try it out" button. With `curl`:
+
+```bash
+# 1. Register and save the client_id
+curl -s -X POST localhost:8080/api/v1/clients -H 'Content-Type: application/json' \
+  -d '{"hostname": "test-box", "os": "linux", "os_version": "Ubuntu 24.04 LTS"}'
+
+# 2. Poll for queries
+curl -s localhost:8080/api/v1/poll/queries -H "X-Client-Id: <client_id>"
+
+# 3. Send results (see the format above). Bad rows get a fix script about a minute later.
+curl -s -X POST localhost:8080/api/v1/results -H "X-Client-Id: <client_id>" \
+  -H 'Content-Type: application/json' -d @results.json
+
+# 4. Approve the fix on the dashboard (http://localhost), then poll for it (sent once)
+curl -s localhost:8080/api/v1/poll/remediations -H "X-Client-Id: <client_id>"
+```
+
+`POST /api/v1/results` needs the AI keys on the server. Without them it answers 503, which
+still tells you your request was in the right format (a wrong format gets a 422).
+
+## For the dashboard
+
+The website calls these through nginx (`http://localhost/api/...`). Every endpoint, with
+examples, is on http://localhost:8080/docs under **dashboard**.
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/health` | | `{"status": "ok", "database": "ok"}`, or 503 if the database is down |
+| GET / PUT | `/api/v1/settings` | `{auto_approve}` | Auto-approve fixes the LLM judge approves |
+| GET | `/api/v1/usage?days=7` | | AI calls and estimated cost, by step and model |
+| GET | `/api/v1/endpoints` | | Every client: type (`os_type`), version, `status`, event counts, pending fixes by severity |
+| POST | `/api/v1/clients/{client_id}/disable` | | It gets a 403 on every request until enabled again; history stays |
+| POST | `/api/v1/clients/{client_id}/enable` | | |
+| GET | `/api/v1/remediations` | | Every fix script, newest first |
+| GET | `/api/v1/remediations/{id}` | | One fix script (the dashboard re-reads a fix when it's opened) |
+| POST | `/api/v1/remediations` | `{client_id, title, severity, proposed_script, summary?, created_by?}` | A fix written by hand on the Clients page; saves a `manual` event for it |
+| PUT | `/api/v1/remediations/{id}/script` | `{proposed_script}` | Only while `pending_review` (409 after) |
+| POST | `/api/v1/remediations/{id}/approve` | `{reviewed_by}` | Only while `pending_review` (409 after) |
+| POST | `/api/v1/remediations/{id}/deny` | `{reviewed_by}` | Only while `pending_review` (409 after) |
+| GET | `/api/v1/default-queries?os=linux` | | The catalog of ready-made queries for `linux` or `windows` |
+| GET | `/api/v1/clients/{client_id}/queries` | | Every query the client has; `?enabled_only=true` for just the ones turned on |
+| POST | `/api/v1/client-queries` | `{client_id, query_name, query_configuration: {query, source}, enabled?}` | `source` is `default` or `custom`; names are unique per client (409) |
+| PUT | `/api/v1/client-queries/{id}` | `{query_configuration, enabled, query_name?}` | Its `version` goes up by 1; `query_name` renames it (409 if taken) |
+| DELETE | `/api/v1/client-queries/{id}` | | Takes the query away from the client |
+
+A fix's `status` goes `pending_review` → `approved` or `denied`, and `approved` → `executed`
+when its client picks it up. Errors look like `{"detail": "..."}`; a request in the wrong
+format gets FastAPI's usual 422 with a list of what's wrong.
+
+## LLM judge and auto-approve
+
+Every fix OpenAI writes is graded by a second OpenAI call (`analysis/judge.py`, model
+`JUDGE_MODEL`, default the same as `OPENAI_MODEL`). It answers with structured output:
+`approve` or `needs_review`, a risk level and a reason, all shown on the dashboard. It only
+approves a script that touches just what the findings point at, quarantines instead of
+deleting, and does nothing broad or risky; when in doubt it says `needs_review`.
+
+Auto-approve is off by default. Turn it on with the switch on the Review page (or
+`PUT /api/v1/settings`). Then a new fix that the judge approves **and** that passed the
+automatic checks is approved right away (`reviewed_by` = `llm-judge`) and runs on the
+client's next poll. Everything else still waits for a person. Hand-written fixes are never
+judged or auto-approved.
+
+## AI cost
+
+Every AI call adds a row to a small SQLite file, `~/.boombox/ai-costs.db` on the computer
+running Boombox (Compose mounts `~/.boombox` into the API). It's kept outside the main
+database, so resetting Boombox (`demo/start.sh`, `docker compose down -v`) never deletes it,
+and every Boombox stack on that computer adds to the same file. Each row has the step (`triage`, `fix` or `judge`), model,
+tokens and an estimated cost from `PRICES` in `usage.py`. The dashboard's Dashboard page
+shows the totals ("AI cost"), and so does `GET /api/v1/usage?days=7`, along with two averages:
+the cost **per fix** (OpenAI writing it + the judge) and **triage per client per hour** it's
+running (Jev). Update `PRICES` when
+you change models or prices change.
+
+What we measured (December 1, with one client sending only the `processes` query):
+- **Triage grows with rows × polls.** Each row is its own Jev question with the full
+  instructions, about 293 input tokens, so about **$0.0000123 per row per poll**. Every poll
+  re-checks every row, even if nothing changed.
+- 5 processes (the demo container) every 10 s: about $0.025 an hour. 200 processes (a
+  typical server) every 10 s: about **$0.89 an hour** (about $637 a month); every 300 s
+  (the Windows default): about $0.03 an hour.
+- **A fix plus its judge costs about 1.8¢ per attack** (measured on 9–15 row snapshots).
+- Cheaper triage (not built yet): send only rows that are new or changed since the last
+  poll, or send the instructions once per request instead of once per row.
+
+## Good to know
+
+- **The client_id is the only "login".** This is a proof of concept. The dashboard
+  endpoints don't check who is calling at all, so keep port 8080 off the internet.
+- **One fix per attack.** Clients send the same results on every poll, and one attack shows
+  up as several rows (a process, its children, its connection). Processes are grouped by
+  family (following parent processes up), so while an attack has a fix waiting for review
+  or approved, it doesn't get another one. A different attack gets its own fix right away.
+  Once a fix is denied or sent to the client, anything still there gets a new fix.
+  (`remediation/save.py`)
+- **Fix scripts run as whatever user the client runs as.** Only approved scripts are handed out.
+- **To change the AI:** `triage/decision.py` and `analysis/remediation.py` each have one
+  function (`decide` and `make_script`). Change what's inside; keep the inputs and outputs.
+- **To add a package:** run `uv add <package>` here, then commit `pyproject.toml` and `uv.lock`.
+- **Running without Docker:** start the database (`docker compose up database`), then from
+  this folder with the variables from `.env` exported: `uv run uvicorn main:app --reload --port 8080`.

@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Remediation } from '../types'
+import { isApproved } from '../status'
 
 const props = defineProps<{ items: Remediation[] }>()
 
 const stats = computed(() => {
   const total = props.items.length
   const pending = props.items.filter((r) => r.status === 'pending_review').length
-  const approved = props.items.filter((r) => r.status === 'approved').length
+  const approved = props.items.filter(isApproved).length
   const denied = props.items.filter((r) => r.status === 'denied').length
   const critical = props.items.filter(
     (r) => r.severity === 'critical' && r.status === 'pending_review',
@@ -36,7 +37,7 @@ const stats = computed(() => {
     <div class="card">
       <div class="card__label">Denied</div>
       <div class="card__value card__value--bad">{{ stats.denied }}</div>
-      <div class="card__sub">rejected by analyst</div>
+      <div class="card__sub">rejected</div>
     </div>
   </div>
 </template>

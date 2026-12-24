@@ -1,0 +1,21 @@
+meta {
+  name: AI cost
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/usage?days=7
+  body: none
+  auth: none
+}
+
+params:query {
+  days: 7
+}
+
+docs {
+  GET /api/v1/usage
+
+  AI calls in the last `days` days with their estimated cost, by purpose and model.
+}

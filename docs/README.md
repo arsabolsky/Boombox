@@ -5,12 +5,11 @@ references) is in [WRITEUP.md](WRITEUP.md).
 
 ```mermaid
 flowchart LR
-    C["Clients<br/>Linux + Windows<br/>osquery"] -- "results" --> CA["Client API :8080<br/>Python"]
+    C["Clients<br/>Linux + Windows<br/>osquery"] -- "results" --> CA["Boombox API :8080<br/>Python"]
     CA -- "classify rows" --> J["TypeSafe Jev"]
-    CA -- "write a fix" --> O["OpenAI GPT-5"]
+    CA -- "write a fix, then judge it" --> O["OpenAI GPT-6.1 Sol"]
     CA <--> DB[("PostgreSQL")]
-    DA["Dashboard API :8000<br/>Go"] <--> DB
-    WEB["Dashboard :80<br/>Vue + nginx"] --> DA
+    WEB["Dashboard :80<br/>Vue + nginx"] -- "/api" --> CA
     P(["Reviewer"]) -- "approve / edit / deny" --> WEB
     CA -- "approved scripts" --> C
 ```
@@ -24,16 +23,23 @@ infrastructure) are in [WRITEUP.md](WRITEUP.md#1-what-we-built).
 4. Jev labels each row benign, suspicious or malicious.
 5. If anything is flagged, OpenAI writes one bash or PowerShell script to fix the whole
    attack, and it's saved in the database as "pending review".
-6. A person approves, edits, or denies it on the dashboard.
-7. The client polls for approved fix scripts (`GET /api/v1/poll/remediations`) and runs
+6. The LLM judge (a second OpenAI call) grades the script: approve or needs review, a risk
+   level and a reason.
+7. A person approves, edits, or denies it on the dashboard. With auto-approve turned on, a
+   fix the judge approves (and that passed the automatic checks) is approved right away.
+8. The client polls for approved fix scripts (`GET /api/v1/poll/remediations`) and runs
    them. Each one is marked executed as it's handed out, so it's only sent once.
 
-The dashboard can also give one client extra queries, which it gets every time it polls for queries.
+Each client has its own list of queries (it starts with the standard ones for its OS), managed on the dashboard's Clients page.
+
+Every AI call is logged with its tokens and cost in `~/.boombox/ai-costs.db` (SQLite). Fixes
+cost about 2¢ per attack. Triage (Jev) costs about $0.0000123 per row on every poll, so a
+200-process server polled every 10 seconds costs about $0.89 an hour. See
+[WRITEUP.md](WRITEUP.md#5-problems-we-hit-and-how-we-solved-them).
 
 | Part | Language | Port | Folder | Owner |
 |---|---|---|---|---|
-| Client API + AI | Python (FastAPI) | 8080 | `server/client-api` | Andrew |
-| Dashboard API | Go | 8000 | `server/dashboard-api` | Xander |
+| API + AI (clients and dashboard) | Python (FastAPI) | 8080 | `server/api` | Andrew |
 | Dashboard website | Vue | 80 | `dashboard/` | Xander |
 | Database | PostgreSQL | 5432 | `server/database` | Aidan |
 | Linux client | Go | | `client/linux` | Kade |
@@ -41,7 +47,8 @@ The dashboard can also give one client extra queries, which it gets every time i
 | Infrastructure | Proxmox, Docker, Tailscale | | | Ethan Simon |
 | Live demo | Docker | | `demo/` | Andrew |
 
-The two APIs never call each other. They share the database.
+One API serves both the clients and the dashboard. During CYBER 344 the dashboard had its
+own Go API (Xander); on the `301R` branch its endpoints moved into the Python API.
 
 ## Infrastructure
 
@@ -76,14 +83,17 @@ Tailscale. The clients only make outgoing requests, so they need no open ports:
 
 **Andrew Sabolsky: client API, AI pipeline**
 - Set up the repository structure, the documentation, and the task split.
-- Built the client API (`server/client-api`): registration, polling for queries and fix
-  scripts, and receiving results.
+- Built the client API (`server/client-api`, now `server/api`): registration, polling for
+  queries and fix scripts, and receiving results.
 - Built the AI pipeline: TypeSafe Jev to classify every row, OpenAI to write fix scripts,
   grouping findings into one fix per attack, filtering out Boombox's own traffic,
   and automatic checks on every script.
 - Merged everyone's parts into one layout, put the whole backend in Docker Compose, and
   made the dashboard website survive restarts (nginx).
 - Built the live demo (`demo/`).
+- On the `301R` branch (CS 301R): merged both APIs into one Python API, and added the LLM
+  judge, auto-approve, per-client query management on the dashboard, AI cost tracking, a
+  Bruno collection, and `demo/herdr-demo.sh`.
 
 **Ethan Simon: infrastructure**
 - Set up the Proxmox virtual machines for the server and both clients, and network access
@@ -98,6 +108,7 @@ Tailscale. The clients only make outgoing requests, so they need no open ports:
   down its folder to administrators.
 
 **Xander Whitby: dashboard**
-- Built the dashboard API in Go (`server/dashboard-api`) on the shared database.
+- Built the dashboard API in Go (`server/dashboard-api`) on the shared database. (On the
+  `301R` branch its endpoints moved into the Python API; it's still on `main`.)
 - Built the Vue dashboard website: review queue, backlog, analytics dashboard, and clients
   page; approve, deny, and edit fix scripts before they run; client columns everywhere.

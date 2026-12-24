@@ -1,0 +1,26 @@
+meta {
+  name: Poll remediations
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v1/poll/remediations
+  body: none
+  auth: none
+}
+
+headers {
+  X-Client-Id: {{clientId}}
+}
+
+docs {
+  GET /api/v1/poll/remediations
+
+  Called by the client every few minutes: fix scripts a person approved.
+
+  Run each one right away. Each script is sent only once: the server marks it
+  executed as it hands it out.
+
+  Each approved fix is handed out once, then marked executed.
+}

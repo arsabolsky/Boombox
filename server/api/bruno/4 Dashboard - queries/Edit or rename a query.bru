@@ -1,0 +1,30 @@
+meta {
+  name: Edit or rename a query
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/api/v1/client-queries/{{queryId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "query_name": "listening_ports_custom",
+    "query_configuration": {
+      "query": "SELECT pid, port FROM listening_ports WHERE port < 1024",
+      "source": "custom"
+    },
+    "enabled": true
+  }
+}
+
+docs {
+  PUT /api/v1/client-queries/{query_id}
+
+  Change a query, rename it, or turn it on or off. Its version goes up by 1.
+
+  Leave out query_name to keep the name.
+}

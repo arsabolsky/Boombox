@@ -36,7 +36,7 @@ const pendingCount = computed(
 )
 
 const unhealthyCount = computed(
-  () => store.endpoints.filter((e) => assess(e).health !== 'healthy').length,
+  () => store.endpoints.filter((e) => !['healthy', 'disabled'].includes(assess(e).health)).length,
 )
 
 const SUBTITLES: Record<Page, string> = {
@@ -78,12 +78,6 @@ const SUBTITLES: Record<Page, string> = {
       </nav>
 
       <div class="topbar__right">
-        <label class="reviewer">
-          <span>Analyst</span>
-          <input v-model="store.reviewer" type="text" spellcheck="false" />
-        </label>
-
-
         <button class="refresh" :disabled="store.loading" title="Refresh" @click="load">⟳</button>
       </div>
     </header>
@@ -186,27 +180,6 @@ const SUBTITLES: Record<Page, string> = {
   align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-}
-.reviewer {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: 0.7rem;
-  color: var(--muted);
-}
-.reviewer input {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 6px 10px;
-  color: var(--text);
-  font: inherit;
-  font-size: 0.85rem;
-  width: 120px;
-}
-.reviewer input:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 .refresh {
   background: var(--surface);

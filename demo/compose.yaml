@@ -17,7 +17,7 @@ services:
     hostname: demo-web-01
     command: ["bash", "/demo/victim.sh"]
     environment:
-      CLIENT_API: http://client-api:8080/api/v1
+      CLIENT_API: http://api:8080/api/v1
       POLL_SECONDS: "20"
     volumes:
       - ./victim.sh:/demo/victim.sh:ro
@@ -27,5 +27,5 @@ services:
 
 networks:
   boombox:
-    name: boombox_default   # the main stack's network, so "client-api" resolves
+    name: boombox_default   # the main stack's network, so "api" resolves
     external: true

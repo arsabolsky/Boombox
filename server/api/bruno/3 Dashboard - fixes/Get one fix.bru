@@ -1,0 +1,17 @@
+meta {
+  name: Get one fix
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/remediations/{{remediationId}}
+  body: none
+  auth: none
+}
+
+docs {
+  GET /api/v1/remediations/{remediation_id}
+
+  One fix script.
+}

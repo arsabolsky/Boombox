@@ -11,6 +11,7 @@ your machine:
 | File | What it does |
 |---|---|
 | `start.sh` | Fresh start: empties the database, starts Boombox, the victim and the attacker |
+| `herdr-demo.sh` | In herdr: runs `start.sh`, opens a "Boombox demo" tab with the victim and attacker panes and the dashboard, and copies the attack to the clipboard |
 | `victim-screen.sh` | Shows the victim's "hacked screen" |
 | `attacker-listen.sh` | The attacker's listener; the reverse shell connects here |
 | `funny-messages.txt` | The line to paste into the attacker shell to post cowsay messages |
@@ -18,6 +19,13 @@ your machine:
 | `compose.yaml`, `Dockerfile`, `victim.sh`, `client.py` | How the two machines are built |
 
 ## Live demo, in order
+
+**With herdr:** run `./herdr-demo.sh` from a herdr pane. It does steps 1–3 for you: the
+victim is on the left, the attacker on the right (already connected), and the dashboard
+opens in your browser. The attack from `funny-messages.txt` is copied to your clipboard:
+paste it into the attacker pane for step 4.
+
+**Without herdr:**
 
 Use two terminals (or panes), both in this folder.
 
@@ -30,8 +38,9 @@ Use two terminals (or panes), both in this folder.
 4. **Attacker terminal:** paste the line from `funny-messages.txt` and press Enter.
    Animals with "HACKED!" messages appear in the victim terminal every 3 seconds.
 5. **Browser:** open http://localhost. Within about a minute a fix appears under
-   "Awaiting review" (refresh if needed). Open it, show the explanation and the script,
-   then click **Approve & deploy**.
+   "Awaiting review" (refresh if needed). Open it, show the explanation, the LLM judge's
+   verdict and the script, then click **Approve & deploy**. (With **Auto-approve** on at
+   the top of the Review page, a fix the judge approves is approved for you.)
 6. **Watch both terminals.** Within about 20 seconds the animals stop, and the attacker
    terminal drops back to your own prompt: the connection is closed.
 

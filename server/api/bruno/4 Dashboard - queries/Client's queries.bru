@@ -1,0 +1,23 @@
+meta {
+  name: Client's queries
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/clients/{{clientId}}/queries
+  body: none
+  auth: none
+}
+
+script:post-response {
+  if (res.body.length) bru.setVar("queryId", res.body[0].query_id);
+}
+
+docs {
+  GET /api/v1/clients/{client_id}/queries
+
+  Every query a client has, sorted by name. enabled_only=true leaves out turned-off ones.
+
+  Saves the first query's id as queryId.
+}

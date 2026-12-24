@@ -1,0 +1,23 @@
+meta {
+  name: Poll queries
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/poll/queries
+  body: none
+  auth: none
+}
+
+headers {
+  X-Client-Id: {{clientId}}
+}
+
+docs {
+  GET /api/v1/poll/queries
+
+  Called by the client every few minutes: the osquery queries to run now.
+
+  Run each one, then POST the rows to /api/v1/results.
+}

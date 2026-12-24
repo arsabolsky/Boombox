@@ -4,6 +4,7 @@ const LABELS: Record<string, string> = {
   pending_review: 'Pending review',
   approved: 'Approved',
   denied: 'Denied',
+  executed: 'Executed',
 }
 const label = () => LABELS[props.status] ?? props.status
 </script>
@@ -31,6 +32,12 @@ const label = () => LABELS[props.status] ?? props.status
   color: var(--status-approved);
   background: color-mix(in srgb, var(--status-approved) 12%, transparent);
   border-color: color-mix(in srgb, var(--status-approved) 35%, transparent);
+}
+/* Approved and already run by the client: the approved colour, filled in. */
+.status--executed {
+  color: var(--status-approved);
+  background: color-mix(in srgb, var(--status-approved) 28%, transparent);
+  border-color: var(--status-approved);
 }
 .status--denied {
   color: var(--status-denied);

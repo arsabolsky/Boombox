@@ -1,4 +1,5 @@
 import type { Remediation } from './types'
+import { isApproved } from './status'
 
 export function duration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '—'
@@ -58,7 +59,7 @@ export function dailyBuckets(items: Remediation[], days: number): DayBucket[] {
     if (!r.created_at) continue
     const b = index.get(dayKey(new Date(r.created_at)))
     if (!b) continue
-    if (r.status === 'approved') b.approved++
+    if (isApproved(r)) b.approved++
     else if (r.status === 'denied') b.denied++
     else b.pending_review++
   }

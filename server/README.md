@@ -1,14 +1,11 @@
 # Server
 
-Three parts, each in its own folder and its own Docker container:
+Two parts, each in its own folder and its own Docker container:
 
 | Folder | What it is | Port |
 |---|---|---|
-| [`client-api/`](client-api/README.md) | Python (FastAPI). Clients register, poll for queries and fix scripts, and send results. Runs the AI. | 8080 |
-| [`dashboard-api/`](dashboard-api/README.md) | Go. The dashboard website reads fix scripts and approves or denies them here. | 8000 |
-| [`database/`](database/README.md) | PostgreSQL tables. Both APIs read and write it. | 5432 |
-
-The two APIs never call each other; everything goes through the database.
+| [`api/`](api/README.md) | Python (FastAPI). The one API: clients register, poll for queries and fix scripts, and send results; the dashboard reviews fix scripts. Runs the AI. | 8080 |
+| [`database/`](database/README.md) | PostgreSQL tables. Only the API reads and writes it. | 5432 |
 
 ## Run everything
 
@@ -19,9 +16,8 @@ cp .env.example .env          # add the AI keys if you have them
 docker compose up --build
 ```
 
-- Client API: http://localhost:8080/docs (try every endpoint in the browser)
-- Dashboard website: http://localhost
-- Dashboard API: http://localhost:8000/health
+- API: http://localhost:8080/docs (try every endpoint in the browser)
+- Dashboard website: http://localhost (it reaches the API through nginx at `/api`)
 
 The database starts empty. To empty it again: `docker compose down -v`, then
 `docker compose up`.

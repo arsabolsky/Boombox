@@ -1,0 +1,17 @@
+meta {
+  name: Remove a query
+  type: http
+  seq: 5
+}
+
+delete {
+  url: {{baseUrl}}/api/v1/client-queries/{{queryId}}
+  body: none
+  auth: none
+}
+
+docs {
+  DELETE /api/v1/client-queries/{query_id}
+
+  Take a query away from its client. It can be added again from the defaults or as a custom query.
+}

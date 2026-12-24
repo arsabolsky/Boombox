@@ -1,0 +1,23 @@
+meta {
+  name: Deny
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/remediations/{{remediationId}}/deny
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "reviewed_by": "dashboard"
+  }
+}
+
+docs {
+  POST /api/v1/remediations/{remediation_id}/deny
+
+  Deny a fix script. It never reaches the client.
+}

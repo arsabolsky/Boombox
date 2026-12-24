@@ -116,6 +116,16 @@ async function copyScript() {
         <p class="analysis">{{ item.summary || 'No summary provided.' }}</p>
       </section>
 
+      <section v-if="item.judge_decision" class="section">
+        <h3 class="section__label">LLM judge</h3>
+        <p class="judge">
+          <span class="judge__badge" :class="`judge__badge--${item.judge_decision}`">
+            {{ item.judge_decision === 'approve' ? 'Safe to run' : 'Needs a person' }}
+          </span>
+          {{ item.judge_reason }}
+        </p>
+      </section>
+
       <section class="section">
         <div class="section__row">
           <h3 class="section__label">Proposed remediation script</h3>
@@ -154,7 +164,8 @@ async function copyScript() {
 
       <section v-if="item.status !== 'pending_review'" class="review-note">
         <StatusBadge :status="item.status" />
-        by <strong>{{ item.reviewed_by || 'unknown' }}</strong> · {{ fullTime(item.reviewed_at) }}
+        <span v-if="item.reviewed_by === 'llm-judge'">automatically by the LLM judge ·</span>
+        {{ fullTime(item.reviewed_at) }}
       </section>
 
       <footer v-if="item.status === 'pending_review'" class="actions">
@@ -290,7 +301,7 @@ async function copyScript() {
   font-family: var(--mono);
   font-size: 0.82rem;
   line-height: 1.5;
-  color: #d6e2f0;
+  color: var(--code-text);
   overflow-x: auto;
   margin: 0;
 }
@@ -307,6 +318,28 @@ async function copyScript() {
   font-size: 0.75rem;
   color: var(--status-pending);
   margin: 8px 0 0;
+}
+.judge {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+.judge__badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 1px 8px;
+  border-radius: 6px;
+  margin-right: 6px;
+  border: 1px solid;
+}
+.judge__badge--approve {
+  color: var(--status-approved);
+  border-color: color-mix(in srgb, var(--status-approved) 45%, transparent);
+}
+.judge__badge--needs_review {
+  color: var(--status-pending);
+  border-color: color-mix(in srgb, var(--status-pending) 45%, transparent);
 }
 .review-note {
   font-size: 0.82rem;
@@ -341,7 +374,7 @@ async function copyScript() {
 }
 .btn--approve {
   background: var(--status-approved);
-  color: #05140a;
+  color: var(--on-approved);
 }
 .btn--deny {
   background: transparent;
