@@ -64,7 +64,8 @@ An unknown id gets a 401.
 
 There are two things to poll. They can run in the same loop or in separate ones. Our
 clients poll every 10 seconds by default (set in each client's `.env`). Every results
-upload is a Jev call, so polling less often costs less. Both need the `X-Client-Id` header.
+upload is a Jev call, so polling less often costs less: each row costs about $0.0000123 per
+poll (see **AI cost** below). Both need the `X-Client-Id` header.
 
 | Endpoint | Gives you | Then |
 |---|---|---|
@@ -105,7 +106,9 @@ dashboard's Clients page. Only the ones turned on are handed out.
 - If a query failed, send `error` instead of `rows`.
 
 The answer is the server's decision. If anything looked bad, a fix script is written in the
-background (OpenAI can take a minute or two) and waits for a person to approve it.
+background (OpenAI can take a minute or two), graded by the LLM judge, and waits for a
+person to approve it (or is approved right away if auto-approve is on and the judge
+approves it).
 
 ```json
 {"verdict": "malicious", "findings": [{"query": "processes", "row": {"pid": "4242"}, "verdict": "malicious", "confidence": 0.98}]}
@@ -209,6 +212,17 @@ shows the totals ("AI cost"), and so does `GET /api/v1/usage?days=7`, along with
 the cost **per fix** (OpenAI writing it + the judge) and **triage per client per hour** it's
 running (Jev). Update `PRICES` when
 you change models or prices change.
+
+What we measured (December 1, with one client sending only the `processes` query):
+- **Triage grows with rows × polls.** Each row is its own Jev question with the full
+  instructions, about 293 input tokens, so about **$0.0000123 per row per poll**. Every poll
+  re-checks every row, even if nothing changed.
+- 5 processes (the demo container) every 10 s: about $0.025 an hour. 200 processes (a
+  typical server) every 10 s: about **$0.89 an hour** (about $637 a month); every 300 s
+  (the Windows default): about $0.03 an hour.
+- **A fix plus its judge costs about 1.8¢ per attack** (measured on 9–15 row snapshots).
+- Cheaper triage (not built yet): send only rows that are new or changed since the last
+  poll, or send the instructions once per request instead of once per row.
 
 ## Good to know
 

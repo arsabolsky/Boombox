@@ -38,8 +38,9 @@ Use two terminals (or panes), both in this folder.
 4. **Attacker terminal:** paste the line from `funny-messages.txt` and press Enter.
    Animals with "HACKED!" messages appear in the victim terminal every 3 seconds.
 5. **Browser:** open http://localhost. Within about a minute a fix appears under
-   "Awaiting review" (refresh if needed). Open it, show the explanation and the script,
-   then click **Approve & deploy**.
+   "Awaiting review" (refresh if needed). Open it, show the explanation, the LLM judge's
+   verdict and the script, then click **Approve & deploy**. (With **Auto-approve** on at
+   the top of the Review page, a fix the judge approves is approved for you.)
 6. **Watch both terminals.** Within about 20 seconds the animals stop, and the attacker
    terminal drops back to your own prompt: the connection is closed.
 

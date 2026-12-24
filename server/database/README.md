@@ -22,8 +22,12 @@ psql -d boombox -f server/database/schema.sql
 |---|---|---|
 | `clients` | One row per registered machine: hostname, OS, last seen | the API, when a client registers |
 | `events` | Query results that looked bad, as `JSONB` | the API, after Jev flags something |
-| `remediations` | Fix scripts and their status: `pending_review`, `approved`, `denied`, `executed` | the API writes them; the dashboard approves or denies |
-| `client_queries` | Extra osquery queries for one client | the dashboard (through the API) |
+| `remediations` | Fix scripts and their status: `pending_review`, `approved`, `denied`, `executed`, plus the LLM judge's `judge_decision` and `judge_reason` | the API writes them; the dashboard (or auto-approve) approves or denies |
+| `client_queries` | Each client's osquery queries (the defaults for its OS, plus custom ones) | the API on register; the dashboard after that |
+| `settings` | Dashboard settings, right now just `auto_approve` | the dashboard (through the API) |
+
+AI costs are not in this database. They're in `~/.boombox/ai-costs.db` (see
+`server/api/usage.py`).
 
 You can look at the data with:
 
@@ -32,6 +36,7 @@ SELECT * FROM clients;
 SELECT * FROM events;
 SELECT * FROM remediations;
 SELECT * FROM client_queries;
+SELECT * FROM settings;
 ```
 
 From the repo root: `docker compose exec database psql -U boombox -d boombox`.

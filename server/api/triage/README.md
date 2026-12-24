@@ -8,4 +8,6 @@ The decision model: is anything in the client's results bad?
 - `decision.py`: asks TypeSafe Jev about every remaining row: benign, suspicious or
   malicious, with a confidence. Each row gets context fields first (`_parent`,
   `_connections`, `_process`) so Jev can see who started a process and where it connects.
-  Anything not benign with at least 50% confidence becomes a finding.
+  Anything not benign with at least 50% confidence becomes a finding. Rows go to Jev 25 per
+  request, and each row is its own question with the full instructions, so triage costs
+  about $0.0000123 per row on every poll (see `server/api/README.md`, **AI cost**).
