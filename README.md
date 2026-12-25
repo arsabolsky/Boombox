@@ -18,7 +18,7 @@ approval is enough.
 .
 ├── client/              # Runs on monitored machines
 │   ├── linux            # Go
-│   └── windows-client   # Go
+│   └── windows          # Go
 ├── server/
 │   ├── api/             # Python: the one API for clients and the dashboard, plus the AI
 │   └── database/        # PostgreSQL tables

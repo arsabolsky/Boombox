@@ -67,7 +67,7 @@ the API hands approved ones to the client.
 | Part | What it does | Folder |
 |---|---|---|
 | Linux client | Go program that runs osquery queries and approved bash scripts; systemd service | `client/linux` |
-| Windows client | Go program that runs osquery queries and approved PowerShell scripts; Windows service via NSSM | `client/windows-client` |
+| Windows client | Go program that runs osquery queries and approved PowerShell scripts; Windows service via NSSM | `client/windows` |
 | Boombox API | Python (FastAPI). Registers clients, hands out queries and approved scripts, receives results, runs the AI pipeline (Jev, OpenAI, the judge), and serves the dashboard's endpoints | `server/api` |
 | Database | PostgreSQL tables: clients, events, fix scripts, per-client queries, settings | `server/database` |
 | AI cost file | One SQLite row per AI call (step, model, tokens, cost), kept outside the database | `server/api/usage.py` |
@@ -462,10 +462,10 @@ systemctl enable --now boombox-client
 
 ### Install the Windows client (Mateo's)
 
-Follow `client/windows-client/Windows-client-go/README.md`. In short, from an Administrator
+Follow `client/windows/README.md`. In short, from an Administrator
 PowerShell: run `install-dependencies.ps1` (Go and NSSM), build with
 `go build -trimpath -ldflags="-s -w" -o BoomboxClient.exe .`, set `API_BASE_URL` in `.env` to
-`http://<server>:8080/`, run `install-service.ps1`, then start the `BoomboxClient` service.
+`http://<server>:8080/`, run `install-services.ps1`, then start the `BoomboxClient` service.
 
 ### Use it
 

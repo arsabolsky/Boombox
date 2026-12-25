@@ -43,7 +43,7 @@ cost about 2¢ per attack. Triage (Jev) costs about $0.0000123 per row on every 
 | Dashboard website | Vue | 80 | `dashboard/` | Xander |
 | Database | PostgreSQL | 5432 | `server/database` | Aidan |
 | Linux client | Go | | `client/linux` | Kade |
-| Windows client | Go | | `client/windows-client` | Mateo |
+| Windows client | Go | | `client/windows` | Mateo |
 | Infrastructure | Proxmox, Docker, Tailscale | | | Ethan Simon |
 | Live demo | Docker | | `demo/` | Andrew |
 
@@ -102,7 +102,7 @@ Tailscale. The clients only make outgoing requests, so they need no open ports:
 - Fixed the server VM's CPU setting so the dashboard could build there (see the write-up).
 
 **Mateo Vallejo: Windows client**
-- Built the Windows client in Go (`Windows-client-go`): registration, query and
+- Built the Windows client in Go (`windows`): registration, query and
   remediation polling with retries and backoff, and running approved fixes as PowerShell.
 - Packaged it as a Windows service with NSSM, with install and uninstall scripts that lock
   down its folder to administrators.
