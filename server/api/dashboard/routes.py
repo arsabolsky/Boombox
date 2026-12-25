@@ -22,6 +22,7 @@ The dashboard website (dashboard/) calls these through nginx. They don't check w
 is calling yet: anyone who can reach the server can review fixes and change queries.
 """
 
+import os
 from typing import Literal
 from uuid import UUID
 
@@ -45,6 +46,7 @@ from schemas import (
     ReviewResult,
     ScriptEdit,
     Settings,
+    SettingsUpdate,
     UsageSummary,
 )
 from storage.database import (
@@ -114,15 +116,19 @@ def enable_client(client_id: UUID):
 @router.get("/settings", response_model=Settings)
 def settings():
     """Dashboard settings."""
-    return Settings(auto_approve=get_setting("auto_approve", False))
+    return Settings(
+        auto_approve=get_setting("auto_approve", False),
+        discord_notifications_enabled=get_setting("discord_notifications_enabled", True),
+        discord_webhook_configured=bool(os.getenv("DISCORD_WEBHOOK_URL", "").strip()),
+    )
 
 
 @router.put("/settings", response_model=Settings)
-def change_settings(body: Settings):
-    """Turn auto-approve on or off. When on, a new AI fix the LLM judge approves (and that
-    passed the automatic checks) is approved right away; everything else waits for a person."""
-    set_setting("auto_approve", body.auto_approve)
-    return body
+def change_settings(body: SettingsUpdate):
+    """Persist supplied preferences, leaving other settings unchanged."""
+    for key, value in body.model_dump(exclude_none=True).items():
+        set_setting(key, value)
+    return settings()
 
 
 @router.get("/usage", response_model=UsageSummary)

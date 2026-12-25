@@ -535,6 +535,25 @@ export async function updateClientQuery(
 
 // ----- Auto-approve and AI cost ----------------------------------------------------
 
+export interface DashboardSettings {
+  auto_approve: boolean
+  discord_notifications_enabled: boolean
+  discord_webhook_configured: boolean
+}
+
+export async function getSettings(): Promise<DashboardSettings> {
+  // Always read the server, including when recovering from a previous mock-data load.
+  return tryFetch<DashboardSettings>(`${BASE}/settings`, { cache: 'no-store' })
+}
+
+export async function setDiscordNotifications(on: boolean): Promise<DashboardSettings> {
+  if (state.usingMock) throw new Error(NO_SERVER)
+  return tryFetch<DashboardSettings>(`${BASE}/settings`, {
+    method: 'PUT',
+    body: JSON.stringify({ discord_notifications_enabled: on }),
+  })
+}
+
 export async function getAutoApprove(): Promise<boolean> {
   if (state.usingMock) return false
   return (await tryFetch<{ auto_approve: boolean }>(`${BASE}/settings`)).auto_approve

@@ -285,6 +285,15 @@ class Settings(BaseModel):
     model_config = ConfigDict(json_schema_extra={"examples": [{"auto_approve": False}]})
 
     auto_approve: bool  # approve fixes the LLM judge approves, without waiting for a person
+    discord_notifications_enabled: bool = True
+    discord_webhook_configured: bool = False  # availability only; never expose the URL
+
+
+class SettingsUpdate(BaseModel):
+    """Only supplied settings change, so independent switches cannot reset each other."""
+
+    auto_approve: bool | None = None
+    discord_notifications_enabled: bool | None = None
 
 
 class UsageRow(BaseModel):

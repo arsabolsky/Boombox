@@ -5,6 +5,7 @@ import ReviewView from './views/ReviewView.vue'
 import BacklogView from './views/BacklogView.vue'
 import DashboardView from './views/DashboardView.vue'
 import ClientsView from './views/ClientsView.vue'
+import DiscordNotifications from './components/DiscordNotifications.vue'
 import { assess } from './health'
 
 type Page = 'review' | 'backlog' | 'dashboard' | 'clients'
@@ -78,7 +79,8 @@ const SUBTITLES: Record<Page, string> = {
       </nav>
 
       <div class="topbar__right">
-        <button class="refresh" :disabled="store.loading" title="Refresh" @click="load">⟳</button>
+        <DiscordNotifications />
+        <button class="refresh" :disabled="store.loading || store.discordSaving" title="Refresh" @click="load">⟳</button>
       </div>
     </header>
 
@@ -87,6 +89,7 @@ const SUBTITLES: Record<Page, string> = {
       <code>/api/v1</code>. Approve/deny are simulated locally.
     </div>
     <div v-if="store.error" class="banner banner--error">{{ store.error }}</div>
+    <div v-if="store.settingsError" class="banner banner--error" role="alert">{{ store.settingsError }}</div>
 
     <main>
       <ReviewView v-if="page === 'review'" />

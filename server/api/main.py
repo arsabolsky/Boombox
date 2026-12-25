@@ -9,6 +9,8 @@ Everything uses the same PostgreSQL database (server/database).
 Run it:   uv run uvicorn main:app --reload --port 8080     then open http://localhost:8080/docs
 """
 
+import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -27,6 +29,10 @@ async def lifespan(app: FastAPI):
     ensure_schema()  # tables added after the first schema.sql (judge, settings, AI costs)
     # Clients registered before queries moved into the database get their defaults once.
     add_missing_default_queries()
+    if not os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+        logging.getLogger("uvicorn.error").info(
+            "Discord notifications are inactive: the optional DISCORD_WEBHOOK_URL is not configured."
+        )
     yield
 
 

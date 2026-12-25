@@ -4,9 +4,10 @@ import {
   approveRemediation,
   createRemediation,
   denyRemediation,
-  getAutoApprove,
+  getSettings,
   getRemediation,
   setAutoApprove,
+  setDiscordNotifications,
   listEndpoints,
   listRemediations,
   saveRemediationScript,
@@ -28,23 +29,60 @@ export const store = reactive({
   reviewer: 'dashboard',
   /** When on, fixes the LLM judge approves are approved without a person (server setting). */
   autoApprove: false,
+  discordEnabled: null as boolean | null,
+  discordConfigured: false,
+  discordSaving: false,
+  settingsError: null as string | null,
   lastLoaded: null as Date | null,
 })
 
 export async function load() {
+  if (store.discordSaving) return
   store.loading = true
   store.error = null
+  const settingsRequest = refreshSettings()
   try {
     const [items, endpoints] = await Promise.all([listRemediations(), listEndpoints()])
     store.items = items
     store.endpoints = endpoints
     store.usingMock = apiState.usingMock
-    store.autoApprove = await getAutoApprove().catch(() => false)
     store.lastLoaded = new Date()
   } catch (e) {
     store.error = e instanceof Error ? e.message : String(e)
   } finally {
+    await settingsRequest
     store.loading = false
+  }
+}
+
+async function refreshSettings() {
+  store.discordEnabled = null
+  store.settingsError = null
+  try {
+    const settings = await getSettings()
+    store.autoApprove = settings.auto_approve
+    store.discordEnabled = settings.discord_notifications_enabled
+    store.discordConfigured = settings.discord_webhook_configured
+  } catch (e) {
+    store.settingsError = `Could not load notification settings: ${e instanceof Error ? e.message : String(e)}`
+  }
+}
+
+export async function changeDiscordNotifications() {
+  if (store.loading || store.discordSaving || store.discordEnabled === null || !store.discordConfigured) return
+  store.discordSaving = true
+  store.settingsError = null
+  try {
+    const settings = await setDiscordNotifications(!store.discordEnabled)
+    store.discordEnabled = settings.discord_notifications_enabled
+    store.discordConfigured = settings.discord_webhook_configured
+  } catch (e) {
+    // A timeout can happen after the server saved it. Re-read rather than guess.
+    await refreshSettings()
+    const message = `Could not save notification settings: ${e instanceof Error ? e.message : String(e)}`
+    store.settingsError = store.settingsError ? `${message}. ${store.settingsError}` : message
+  } finally {
+    store.discordSaving = false
   }
 }
 

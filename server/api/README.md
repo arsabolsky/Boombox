@@ -164,6 +164,11 @@ To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` 
 API posts a notification after saving each newly generated remediation; a missing or
 unavailable webhook does not interrupt alert processing.
 
+The top bar's **Discord notifications** switch controls sending for all hosts. It defaults
+to on and is saved in PostgreSQL, so switching it off survives dashboard refreshes and API
+restarts. With no webhook configured, the switch displays **Not configured** and is disabled.
+Settings that cannot be read or saved show an error instead of assuming notifications are on.
+
 ## For the dashboard
 
 The website calls these through nginx (`http://localhost/api/...`). Every endpoint, with
@@ -172,7 +177,7 @@ examples, is on http://localhost:8080/docs under **dashboard**.
 | Method | Path | Body | Notes |
 |---|---|---|---|
 | GET | `/health` | | `{"status": "ok", "database": "ok"}`, or 503 if the database is down |
-| GET / PUT | `/api/v1/settings` | `{auto_approve}` | Auto-approve fixes the LLM judge approves |
+| GET / PUT | `/api/v1/settings` | `{auto_approve?, discord_notifications_enabled?}` | PUT saves only supplied settings. GET also returns the read-only `discord_webhook_configured` flag; the webhook URL stays private. |
 | GET | `/api/v1/usage?days=7` | | AI calls and estimated cost, by step and model |
 | GET | `/api/v1/endpoints` | | Every client: type (`os_type`), version, `status`, event counts, pending fixes by severity |
 | POST | `/api/v1/clients/{client_id}/disable` | | It gets a 403 on every request until enabled again; history stays |
