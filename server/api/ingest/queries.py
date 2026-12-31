@@ -14,6 +14,7 @@ Test it on a real machine first with:  osqueryi --json "<sql>"
 """
 
 from schemas import Client, DefaultQuery, Query
+from storage.query_history import record_query_poll
 from storage.database import add_client_queries, clients_without_default_queries, get_client_queries
 
 # The pipeline uses the rows of these two by name: triage/decision.py adds each process's
@@ -122,8 +123,6 @@ def add_missing_default_queries():
 
 def queries_for(client: Client) -> list[Query]:
     """This client's queries that are turned on, for GET /api/v1/poll/queries."""
-    return [
-        Query(name=row["query_name"], sql=row["query_configuration"]["query"])
-        for row in get_client_queries(client.client_id, enabled_only=True)
-        if row["query_configuration"].get("query")
-    ]
+    queries = [row for row in get_client_queries(client.client_id) if row["query_configuration"].get("query")]
+    record_query_poll(client.client_id, queries)
+    return [Query(name=row["query_name"], sql=row["query_configuration"]["query"]) for row in queries]

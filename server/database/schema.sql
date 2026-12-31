@@ -149,3 +149,18 @@ CREATE TABLE IF NOT EXISTS query_reports (
 
 CREATE INDEX IF NOT EXISTS idx_query_reports_client_received
     ON query_reports(client_id, received_at DESC, id DESC);
+
+ALTER TABLE query_reports ADD COLUMN IF NOT EXISTS query_versions JSONB;
+ALTER TABLE query_reports ADD COLUMN IF NOT EXISTS query_summary JSONB;
+
+CREATE TABLE IF NOT EXISTS query_changes (
+    id BIGSERIAL PRIMARY KEY,
+    client_id UUID NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
+    query_name TEXT NOT NULL,
+    previous_report_id BIGINT NOT NULL REFERENCES query_reports(id) ON DELETE CASCADE,
+    current_report_id BIGINT NOT NULL REFERENCES query_reports(id) ON DELETE CASCADE,
+    comparison_keys JSONB NOT NULL,
+    UNIQUE (current_report_id, query_name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_query_changes_client_report ON query_changes(client_id, current_report_id);
