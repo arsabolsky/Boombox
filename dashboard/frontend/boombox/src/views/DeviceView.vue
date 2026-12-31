@@ -59,10 +59,10 @@ const queryRows = computed(() => resultSort.sort(
 ))
 const change = computed(() => selected.value?.kind === 'change' ? selected.value.change : undefined)
 const changeRows = computed(() => [
-  ...(change.value?.before ? [{ label: 'Previous', values: change.value.before }] : []),
-  ...(change.value?.after ? [{ label: 'Current', values: change.value.after }] : []),
+  { label: 'Previous', values: change.value?.before },
+  { label: 'New', values: change.value?.after },
 ])
-const changeColumns = computed(() => [...new Set(changeRows.value.flatMap((row) => Object.keys(row.values)))])
+const changeColumns = computed(() => [...new Set(changeRows.value.flatMap((row) => Object.keys(row.values ?? {})))])
 
 watch(() => selected.value?.id, () => { selectedQueryIndex.value = 0 })
 watch(query, () => { resultSearch.value = '' })
@@ -274,14 +274,24 @@ function reportTime(id: number) {
             <p><code>{{ selected.change.query }}</code></p>
             <h4 class="evidence-heading">Reports Compared</h4>
             <div class="source-reports">
-              <div><small>Previous Observation</small><button type="button" class="panel-close source-link" @click="openReport(selected.change.previous)">Report #{{ selected.change.previous }}</button><small>{{ reportTime(selected.change.previous) }}</small></div>
-              <div><small>Report Showing the Change</small><button type="button" class="panel-close source-link" @click="openReport(selected.change.current)">Report #{{ selected.change.current }}</button><small>{{ reportTime(selected.change.current) }}</small></div>
+              <div><small>Previous Report</small><button type="button" class="panel-close source-link" @click="openReport(selected.change.previous)">Report #{{ selected.change.previous }}</button><small>{{ reportTime(selected.change.previous) }}</small></div>
+              <div><small>New Report</small><button type="button" class="panel-close source-link" @click="openReport(selected.change.current)">Report #{{ selected.change.current }}</button><small>{{ reportTime(selected.change.current) }}</small></div>
             </div>
-            <h4>Changed Values</h4>
-            <div class="table-scroll result-table" tabindex="0" role="region" aria-label="Changed Values">
+            <h4>Previous and New Values</h4>
+            <div class="table-scroll result-table" tabindex="0" role="region" aria-label="Previous and New Values">
               <table>
                 <thead><tr><th scope="col">Observation</th><th v-for="column in changeColumns" :key="column" scope="col"><code>{{ column }}</code></th></tr></thead>
-                <tbody><tr v-for="row in changeRows" :key="row.label"><th scope="row">{{ row.label }}</th><td v-for="column in changeColumns" :key="column">{{ row.values[column] ?? '—' }}</td></tr></tbody>
+                <tbody>
+                  <tr v-for="row in changeRows" :key="row.label">
+                    <th scope="row">{{ row.label }}</th>
+                    <template v-if="row.values">
+                      <td v-for="column in changeColumns" :key="column">{{ row.values[column] ?? '—' }}</td>
+                    </template>
+                    <td v-else class="missing-observation" :colspan="Math.max(1, changeColumns.length)">
+                      Row not present in this report.
+                    </td>
+                  </tr>
+                </tbody>
               </table>
             </div>
           </div>
@@ -380,6 +390,7 @@ tr:last-child > td, tr:last-child > th[scope="row"] { border-bottom: 0; }
 .result { padding: 14px 16px; }
 .result-table { border: 1px solid var(--border); border-radius: 4px; }
 .result-table td { font-family: var(--mono); font-size: .77rem; }
+.result-table .missing-observation { color: var(--muted); font-family: inherit; }
 .report-json { margin: 0 16px 14px; padding-top: 9px; border-top: 1px solid var(--border); }
 summary { cursor: pointer; font-size: .82rem; }
 pre { max-height: 18rem; overflow: auto; padding: 9px; background: var(--code-bg); color: var(--code-text); }
