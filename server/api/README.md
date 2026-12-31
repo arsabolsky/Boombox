@@ -160,9 +160,10 @@ curl -s localhost:8080/api/v1/poll/remediations -H "X-Client-Id: <client_id>"
 `POST /api/v1/results` needs the AI keys on the server. Without them it answers 503, which
 still tells you your request was in the right format (a wrong format gets a 422).
 
-To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. The
-API posts a notification after saving each newly generated remediation; a missing or
-unavailable webhook does not interrupt alert processing.
+To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. If
+the stack is already running, use `docker compose up -d api` from the repo root to apply
+the new configuration. The API posts a notification after saving each newly generated
+remediation. Alert processing continues if the webhook is unavailable.
 
 In **Platform Settings**, the **Discord Notifications** switch controls sending for all
 devices. It defaults to on and is saved in PostgreSQL, so switching it off survives dashboard
