@@ -63,7 +63,7 @@ export interface ClientQuery {
   client_id: string
   query_name: string
   /** The osquery SQL is in `query`; `source` says whether it came from the defaults. */
-  query_configuration: { query?: string; source?: 'default' | 'custom'; [key: string]: unknown }
+  query_configuration: { query?: string; source?: 'default' | 'custom'; track_changes?: boolean; comparison_keys?: string[]; [key: string]: unknown }
   enabled: boolean
   /** Goes up by 1 every time the query is changed. */
   version: number
@@ -97,4 +97,33 @@ export interface UsageSummary {
     output_tokens: number
     cost_usd: number
   }[]
+}
+
+export type QueryRow = Record<string, unknown>
+export type QueryAnalysisStatus = 'pending' | 'completed' | 'failed' | 'unavailable'
+
+export interface QueryReportSummary {
+  id: number
+  received_at: string
+  triage_status: QueryAnalysisStatus
+  query_summary: { name: string; row_count: number; failed: boolean }[]
+}
+
+export interface QueryReport extends Omit<QueryReportSummary, 'query_summary'> {
+  results: { name: string; rows?: QueryRow[]; error?: string | null }[]
+}
+
+export interface QueryChange {
+  id: number
+  query_name: string
+  previous_report_id: number
+  current_report_id: number
+  comparison_keys: string[]
+  received_at: string
+}
+
+export interface QueryHistory {
+  reports: QueryReportSummary[]
+  changes: QueryChange[]
+  next_before: number | null
 }

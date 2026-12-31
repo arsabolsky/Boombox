@@ -265,6 +265,20 @@ from the editor and requires the `X-Settings-Key` header. Neither endpoint retur
 credential values. The browser may leave any credential field blank to keep its
 current value.
 
+### Query history and change detection
+
+The dashboard reads report summaries and detected changes through
+`GET /api/v1/clients/{client_id}/query-history`. Use `before` with the returned
+`next_before` to page through older reports. Fetch the full contents of one report
+with `GET /api/v1/clients/{client_id}/query-reports/{report_id}`. These are dashboard
+operator routes and should stay on the trusted dashboard network.
+
+For a query with change tracking enabled, the server compares successful reports
+for the same device and issued query revision. Row order does not affect the
+comparison. Custom queries track changes by default. Configure `comparison_keys`
+in Client Settings to pair rows by unique values when viewing the before and after
+reports. AI triage runs independently of change detection.
+
 ## For the dashboard
 
 The website calls these through nginx (`http://localhost/api/...`). Every endpoint, with

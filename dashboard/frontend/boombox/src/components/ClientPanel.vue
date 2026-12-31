@@ -59,11 +59,13 @@ const queriesError = ref<string | null>(null)
 const editingId = ref<number | null>(null) // the query being edited
 const draftSql = ref('')
 const draftName = ref('')
+const draftTrack = ref(false)
+const draftKeys = ref('')
 const savingId = ref<number | null>(null)
 const removingId = ref<number | null>(null) // the query asking "Remove?"
 
 const CUSTOM = '__custom__'
-const add = reactive({ open: false, choice: '', name: '', sql: '', saving: false, error: '' })
+const add = reactive({ open: false, choice: '', name: '', sql: '', keys: '', track: true, saving: false, error: '' })
 
 const taken = computed(() => new Set(queries.value.map((q) => q.query_name)))
 const chosenDefault = computed(() => defaults.value.find((d) => d.name === add.choice) ?? null)
@@ -96,13 +98,24 @@ function startEdit(q: ClientQuery) {
   editingId.value = q.query_id
   draftSql.value = q.query_configuration.query ?? ''
   draftName.value = q.query_name
+  draftTrack.value = tracksChanges(q)
+  draftKeys.value = q.query_configuration.comparison_keys?.join(', ') ?? ''
 }
 
-async function saveQuery(q: ClientQuery, sql: string, enabled: boolean, name = q.query_name) {
+const tracksChanges = (q: ClientQuery) => q.query_configuration.track_changes ?? q.query_configuration.source === 'custom'
+const changeOptions = (track: boolean, keys: string) => ({
+  track_changes: track,
+  comparison_keys: [...new Set(keys.split(',').map((key) => key.trim()).filter(Boolean))],
+})
+
+async function saveQuery(
+  q: ClientQuery, sql: string, enabled: boolean, name = q.query_name,
+  comparison?: ReturnType<typeof changeOptions>,
+) {
   savingId.value = q.query_id
   queriesError.value = null
   try {
-    const updated = await updateClientQuery(q, sql, enabled, name)
+    const updated = await updateClientQuery(q, sql, enabled, name, comparison)
     queries.value = queries.value.map((x) => (x.query_id === q.query_id ? updated : x))
     editingId.value = null
   } catch (e) {
@@ -132,11 +145,11 @@ async function addQuery() {
   add.error = ''
   try {
     if (add.choice === CUSTOM) {
-      await createClientQuery(props.client.client_id, add.name.trim(), add.sql.trim(), 'custom')
+      await createClientQuery(props.client.client_id, add.name.trim(), add.sql.trim(), 'custom', true, changeOptions(add.track, add.keys))
     } else if (chosenDefault.value) {
       await createClientQuery(props.client.client_id, chosenDefault.value.name, chosenDefault.value.sql, 'default')
     }
-    Object.assign(add, { open: false, choice: '', name: '', sql: '' })
+    Object.assign(add, { open: false, choice: '', name: '', sql: '', keys: '', track: true })
     await loadQueries()
   } catch (e) {
     add.error = message(e)
@@ -169,7 +182,7 @@ function nameForEdit(q: ClientQuery) {
 const nameTaken = (q: ClientQuery) => draftName.value.trim() !== q.query_name && taken.value.has(draftName.value.trim())
 
 function saveEdit(q: ClientQuery) {
-  saveQuery(q, draftSql.value.trim(), q.enabled, nameForEdit(q))
+  saveQuery(q, draftSql.value.trim(), q.enabled, nameForEdit(q), changeOptions(draftTrack.value, draftKeys.value))
 }
 
 const sourceOf = (q: ClientQuery) => (q.query_configuration.source === 'default' ? 'Default' : 'Custom')
@@ -303,6 +316,14 @@ watch(
                 placeholder="SELECT pid, path FROM process_open_files"
               />
             </label>
+            <label v-if="!store.usingMock" class="comparison-option">
+              <input v-model="add.track" type="checkbox" /> Track Result Changes
+            </label>
+            <label v-if="!store.usingMock && add.track">
+              Match Rows by Column (Optional)
+              <input v-model="add.keys" class="input mono" placeholder="path" />
+              <span class="hint">Use comma-separated columns that uniquely identify a row. Leave blank to show added and removed rows.</span>
+            </label>
           </template>
 
           <p v-if="add.error" class="error">{{ add.error }}</p>
@@ -325,6 +346,7 @@ watch(
             <span class="query__name mono">{{ q.query_name }}</span>
             <span class="tag" :class="q.enabled ? 'tag--on' : 'tag--off'">{{ q.enabled ? 'On' : 'Off' }}</span>
             <span class="tag tag--source">{{ sourceOf(q) }}</span>
+            <span v-if="!store.usingMock && tracksChanges(q)" class="tag tag--source">Tracks Changes</span>
             <span class="query__ver" :title="`Last changed ${fullTime(q.updated_at)}`">v{{ q.version }}</span>
           </div>
           <p v-if="descriptionOf(q)" class="desc">{{ descriptionOf(q) }}</p>
@@ -350,6 +372,14 @@ watch(
                 default back too.
               </template>
             </p>
+            <label v-if="!store.usingMock" class="comparison-option">
+              <input v-model="draftTrack" type="checkbox" /> Track Result Changes
+            </label>
+            <label v-if="!store.usingMock && draftTrack">
+              Match Rows by Column (Optional)
+              <input v-model="draftKeys" class="input mono" placeholder="path" />
+              <span class="hint">Use comma-separated columns that uniquely identify a row. Leave blank to show added and removed rows.</span>
+            </label>
             <div class="form-actions">
               <button type="button" class="btn btn--ghost" @click="editingId = null">Cancel</button>
               <button
@@ -449,6 +479,7 @@ watch(
 </template>
 
 <style scoped>
+.form .comparison-option { display: flex; flex-direction: row; align-items: center; gap: 8px; }
 .detail {
   min-width: 0;
   overflow-wrap: anywhere;

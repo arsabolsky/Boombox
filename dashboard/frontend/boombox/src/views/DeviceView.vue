@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import ClientPanel from '../components/ClientPanel.vue'
 import RemediationExecution from '../components/RemediationExecution.vue'
 import SortButton from '../components/SortButton.vue'
 import { matchesSearch, sortTime, useTableSort } from '../tableSort'
+import { getQueryHistory, getQueryReport } from '../api'
+import { cellText, compareQueryRows } from '../queryComparison'
 import { ACTIVITY_LABEL, buildDeviceActivity, type DeviceActivity } from '../deviceActivity'
-import { analysisLabels, reportById } from '../evidenceExamples'
 import { assess, HEALTH_LABEL } from '../health'
 import { isApproved } from '../status'
 import { store } from '../store'
 import { fullTime, timeAgo } from '../time'
-import type { Endpoint } from '../types'
+import type { Endpoint, QueryHistory, QueryReport } from '../types'
 
 const props = defineProps<{ device: Endpoint; linkedFix: number | null }>()
 const section = ref<'activity' | 'settings'>('activity')
@@ -24,47 +25,148 @@ const activityColumns = [
 const activitySort = useTableSort<(typeof activityColumns)[number]['key']>('time', 'descending')
 const resultSort = useTableSort<string>('')
 const kind = ref<DeviceActivity['kind'] | ''>('')
+const queryFilter = ref('')
 const windowDays = ref(7)
 const selectedId = ref('')
 const selectedQueryIndex = ref(0)
+const showUnchanged = ref(false)
 const detailHeading = ref<HTMLElement | null>(null)
 const detailId = 'device-activity-detail'
+const analysisLabels = { completed: 'Completed', pending: 'Pending', unavailable: 'Unavailable', failed: 'Failed' }
+const history = ref<QueryHistory>({ reports: [], changes: [], next_before: null })
+const reportCache = reactive(new Map<number, QueryReport>())
+const historyError = ref('')
+const detailError = ref('')
+const historyLoading = ref(false)
+
+function mergeById<T extends { id: number }>(existing: T[], incoming: T[]) {
+  return [...new Map([...existing, ...incoming].map((item) => [item.id, item])).values()]
+}
+
+async function loadHistory(older = false) {
+  if (store.usingMock || historyLoading.value) return
+  const before = older ? history.value.next_before : null
+  if (older && before === null) return
+  historyLoading.value = true
+  try {
+    const page = await getQueryHistory(props.device.client_id, before ?? undefined)
+    const current = history.value
+    const hadReports = current.reports.length > 0
+    history.value = {
+      reports: mergeById(current.reports, page.reports),
+      changes: mergeById(current.changes, page.changes),
+      next_before: older || !hadReports ? page.next_before : current.next_before,
+    }
+    historyError.value = ''
+  } catch {
+    historyError.value = 'Query history could not be loaded. Refresh to try again.'
+  } finally {
+    historyLoading.value = false
+  }
+}
+
+let historyTimer: ReturnType<typeof setInterval>
+onMounted(() => {
+  void loadHistory()
+  historyTimer = setInterval(loadHistory, 10_000)
+})
+onBeforeUnmount(() => clearInterval(historyTimer))
+watch(() => store.lastLoaded, () => void loadHistory())
+
+async function loadReport(id: number) {
+  const cached = reportCache.get(id)
+  if (cached && cached.triage_status !== 'pending') return cached
+  const report = await getQueryReport(props.device.client_id, id)
+  reportCache.set(id, report)
+  return report
+}
 
 const status = computed(() => assess(props.device))
 const pending = computed(() =>
   props.device.pending_critical + props.device.pending_high + props.device.pending_medium + props.device.pending_low,
 )
-const activity = computed(() => buildDeviceActivity(props.device, store.items, store.usingMock))
+const activity = computed(() => buildDeviceActivity(props.device, store.items, history.value))
+const queryNames = computed(() => [
+  ...new Set(history.value.reports.flatMap((report) => report.query_summary.map((query) => query.name))),
+].sort())
+function hasQuery(item: DeviceActivity, queryName: string) {
+  if (!queryName) return true
+  if (item.kind === 'report') return item.report.query_summary.some((query) => query.name === queryName)
+  return item.kind === 'change' && item.change.query_name === queryName
+}
 const filtered = computed(() => {
   const cutoff = windowDays.value ? Date.now() - windowDays.value * 86_400_000 : 0
   const rows = activity.value.filter((item) =>
     (!kind.value || item.kind === kind.value) &&
     Date.parse(item.at) >= cutoff &&
+    hasQuery(item, queryFilter.value) &&
     matchesSearch(search.value, item.event, item.title, item.detail, ACTIVITY_LABEL[item.kind]),
   )
   return activitySort.sort(rows, (item, column) => column === 'time' ? sortTime(item.at) : item[column])
 })
 const selected = computed(() => activity.value.find((item) => item.id === selectedId.value))
-const query = computed(() => selected.value?.kind === 'report' ? selected.value.report.queries[selectedQueryIndex.value] : undefined)
-const columns = computed(() => [...new Set(query.value?.rows.flatMap(Object.keys) ?? [])])
-const numericColumns = computed(() => columns.value.filter((column) => query.value?.rows.every(
-  (row) => row[column] == null || (row[column].trim() !== '' && Number.isFinite(Number(row[column]))),
-)))
+const selectedReport = computed(() =>
+  selected.value?.kind === 'report' ? reportCache.get(selected.value.report.id) : undefined,
+)
+const query = computed(() => selectedReport.value?.results[selectedQueryIndex.value])
+const columns = computed(() => [...new Set(query.value?.rows?.flatMap(Object.keys) ?? [])])
+const numericColumns = computed(() => columns.value.filter((column) => query.value?.rows?.every((row) => {
+  const value = row[column]
+  return value == null || (['number', 'string'].includes(typeof value) &&
+    String(value).trim() !== '' && Number.isFinite(Number(value)))
+})))
 const queryRows = computed(() => resultSort.sort(
-  query.value?.rows.filter((row) => matchesSearch(resultSearch.value, ...Object.values(row))) ?? [],
+  query.value?.rows?.filter((row) => matchesSearch(resultSearch.value, ...Object.values(row).map(cellText))) ?? [],
   (row, column) => {
     const value = row[column]
-    return value != null && numericColumns.value.includes(column) ? Number(value) : value
+    return value != null && numericColumns.value.includes(column) ? Number(value) : cellText(value)
   },
 ))
 const change = computed(() => selected.value?.kind === 'change' ? selected.value.change : undefined)
-const changeRows = computed(() => [
-  { label: 'Previous', values: change.value?.before },
-  { label: 'New', values: change.value?.after },
-])
-const changeColumns = computed(() => [...new Set(changeRows.value.flatMap((row) => Object.keys(row.values ?? {})))])
+const comparedReports = computed(() => {
+  const item = change.value
+  if (!item) return []
+  return [
+    { key: 'previous', label: 'Previous Report', id: item.previous_report_id },
+    { key: 'current', label: 'New Report', id: item.current_report_id },
+  ].map((side) => {
+    const report = reportCache.get(side.id)
+    const query = report?.results.find((entry) => entry.name === item.query_name)
+    return { ...side, report, query }
+  })
+})
+const comparisonRows = computed(() => {
+  const item = change.value
+  const [previous, current] = comparedReports.value
+  if (!item || !previous?.query || !current?.query || previous.query.error || current.query.error) return null
+  return compareQueryRows(previous.query.rows ?? [], current.query.rows ?? [], item.comparison_keys)
+})
+const changedRows = computed(() => comparisonRows.value?.filter((row) => row.label !== 'Unchanged') ?? [])
+const unchangedCount = computed(() => (comparisonRows.value?.length ?? 0) - changedRows.value.length)
+const visibleComparisonRows = computed(() => showUnchanged.value ? comparisonRows.value : changedRows.value)
 
-watch(() => selected.value?.id, () => { selectedQueryIndex.value = 0 })
+watch(() => selected.value?.id, async (_id, _previous, onCleanup) => {
+  selectedQueryIndex.value = 0
+  showUnchanged.value = false
+  detailError.value = ''
+  const entry = selected.value
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    if (entry?.kind === 'report') {
+      const report = await loadReport(entry.report.id)
+      if (current && queryFilter.value) {
+        const index = report.results.findIndex((result) => result.name === queryFilter.value)
+        if (index >= 0) selectedQueryIndex.value = index
+      }
+    }
+    if (entry?.kind === 'change') await Promise.all([
+      loadReport(entry.change.previous_report_id), loadReport(entry.change.current_report_id),
+    ])
+  } catch {
+    if (current) detailError.value = 'The query report could not be loaded.'
+  }
+})
 watch(query, () => { resultSearch.value = '' })
 
 // A linked fix selects its latest activity on this device. Reopening the inventory is always an option.
@@ -94,18 +196,25 @@ async function closeDetails() {
 function reveal(item: DeviceActivity) {
   section.value = 'activity'
   if (kind.value && kind.value !== item.kind) kind.value = ''
+  if (!hasQuery(item, queryFilter.value)) queryFilter.value = ''
   if (!matchesSearch(search.value, item.event, item.title, item.detail, ACTIVITY_LABEL[item.kind])) search.value = ''
   if (windowDays.value && Date.parse(item.at) < Date.now() - windowDays.value * 86_400_000) windowDays.value = 0
   select(item.id)
 }
 
 function openReport(id: number) {
+  const report = reportCache.get(id)
+  if (!report) return
+  if (!history.value.reports.some((entry) => entry.id === id)) {
+    history.value.reports.push({
+      id: report.id, received_at: report.received_at, triage_status: report.triage_status,
+      query_summary: report.results.map((entry) => ({
+        name: entry.name, row_count: entry.rows?.length ?? 0, failed: Boolean(entry.error),
+      })),
+    })
+  }
   const item = activity.value.find((entry) => entry.id === `report-${id}`)
   if (item) reveal(item)
-}
-
-function reportTime(id: number) {
-  return fullTime(reportById(id)?.receivedAt ?? null)
 }
 </script>
 
@@ -129,11 +238,12 @@ function reportTime(id: number) {
 
     <ClientPanel v-if="section === 'settings'" :client="device" />
 
-    <div v-else class="workspace" :class="{ 'workspace--open': selected }">
+    <div v-else class="workspace" :class="{ 'workspace--open': selected, 'workspace--comparison': selected?.kind === 'change' }">
       <section class="panel" aria-labelledby="activity-heading">
         <header class="panel-heading">
           <div>
             <h3 id="activity-heading" tabindex="-1">Device Activity</h3>
+            <p v-if="historyError" class="activity-availability" role="alert">{{ historyError }}</p>
           </div>
           <span class="count">{{ filtered.length }} of {{ activity.length }}</span>
         </header>
@@ -142,8 +252,8 @@ function reportTime(id: number) {
             <span>Activity Type</span>
             <select v-model="kind">
               <option value="">All Activity</option>
-              <option v-if="store.usingMock" value="report">{{ ACTIVITY_LABEL.report }}</option>
-              <option v-if="store.usingMock" value="change">{{ ACTIVITY_LABEL.change }}</option>
+              <option value="report">{{ ACTIVITY_LABEL.report }}</option>
+              <option value="change">{{ ACTIVITY_LABEL.change }}</option>
               <option value="fix">{{ ACTIVITY_LABEL.fix }}</option>
             </select>
           </label>
@@ -153,6 +263,13 @@ function reportTime(id: number) {
               <option :value="1">Last 24 Hours</option>
               <option :value="7">Last 7 Days</option>
               <option :value="0">All Time</option>
+            </select>
+          </label>
+          <label v-if="queryNames.length">
+            <span>Query</span>
+            <select v-model="queryFilter">
+              <option value="">All Queries</option>
+              <option v-for="name in queryNames" :key="name" :value="name">{{ name }}</option>
             </select>
           </label>
           <input v-model="search" class="table-search" type="search" placeholder="Search activity…" aria-label="Search Activity" />
@@ -173,7 +290,7 @@ function reportTime(id: number) {
         </details>
 
         <p v-if="!filtered.length" class="empty">
-          {{ activity.length ? 'No activity matches these filters.' : 'No activity is available for this device.' }}
+          {{ historyLoading ? 'Loading query history…' : activity.length ? 'No activity matches these filters.' : 'No activity is available for this device.' }}
         </p>
         <div v-else class="record-list">
           <table class="activity-table">
@@ -207,6 +324,9 @@ function reportTime(id: number) {
             </tbody>
           </table>
         </div>
+        <div v-if="history.next_before !== null" class="history-actions">
+          <button type="button" class="panel-close" :disabled="historyLoading" @click="loadHistory(true)">Load Older Reports</button>
+        </div>
       </section>
 
       <section v-if="selected" :id="detailId" class="panel detail-panel" aria-labelledby="activity-detail-heading">
@@ -219,11 +339,13 @@ function reportTime(id: number) {
           <button type="button" class="panel-close" @click="closeDetails">Close Details</button>
         </header>
 
-        <template v-if="selected.kind === 'report'">
+        <p v-if="detailError" class="result danger" role="alert">{{ detailError }}</p>
+        <p v-else-if="selected.kind === 'report' && !selectedReport" class="result" role="status">Loading query report…</p>
+        <template v-else-if="selected.kind === 'report' && selectedReport">
           <section class="query-list" aria-labelledby="report-queries-heading">
-            <h4 id="report-queries-heading">Queries in This Report <span class="count">({{ selected.report.queries.length }})</span></h4>
+            <h4 id="report-queries-heading">Queries in This Report <span class="count">({{ selectedReport.results.length }})</span></h4>
             <button
-              v-for="(entry, index) in selected.report.queries"
+              v-for="(entry, index) in selectedReport.results"
               :key="entry.name"
               type="button"
               :aria-pressed="selectedQueryIndex === index"
@@ -231,7 +353,7 @@ function reportTime(id: number) {
               @click="selectedQueryIndex = index"
             >
               <code>{{ entry.name }}</code>
-              <span :class="{ danger: entry.error }">{{ entry.error ? 'Query Failed' : `${entry.rows.length} ${entry.rows.length === 1 ? 'row' : 'rows'}` }}</span>
+              <span :class="{ danger: entry.error }">{{ entry.error ? 'Query Failed' : `${(entry.rows?.length ?? 0)} ${(entry.rows?.length ?? 0) === 1 ? 'row' : 'rows'}` }}</span>
             </button>
           </section>
           <section v-if="query" id="report-query-results" class="result" aria-labelledby="report-results-heading">
@@ -240,68 +362,85 @@ function reportTime(id: number) {
               <span class="count"> <code>{{ query.name }}</code> </span>
             </div>
             <p v-if="query.error" class="danger">Query failed: {{ query.error }}</p>
-            <p v-else-if="!query.rows.length">This query completed and returned zero rows.</p>
+            <p v-else-if="!query.rows?.length">This query completed and returned zero rows.</p>
             <template v-else>
-              <input v-if="query.rows.length > 1" v-model="resultSearch" class="table-search" type="search" placeholder="Filter result rows…" aria-label="Filter Query Results" />
+              <input v-if="(query.rows?.length ?? 0) > 1" v-model="resultSearch" class="table-search" type="search" placeholder="Filter result rows…" aria-label="Filter Query Results" />
               <div class="table-scroll result-table" tabindex="0" role="region" aria-label="Query Results">
                 <table>
                   <thead>
                     <tr>
                       <th v-for="column in columns" :key="column" scope="col" :aria-sort="resultSort.directionFor(column)">
-                        <SortButton v-if="query.rows.length > 1" :label="column" :direction="resultSort.directionFor(column)" @sort="resultSort.change(column)" />
+                        <SortButton v-if="(query.rows?.length ?? 0) > 1" :label="column" :direction="resultSort.directionFor(column)" @sort="resultSort.change(column)" />
                         <code v-else>{{ column }}</code>
                       </th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr v-for="(row, index) in queryRows" :key="index"><td v-for="column in columns" :key="column">{{ row[column] ?? '—' }}</td></tr>
+                    <tr v-for="(row, index) in queryRows" :key="index"><td v-for="column in columns" :key="column">{{ cellText(row[column]) }}</td></tr>
                     <tr v-if="!queryRows.length"><td :colspan="columns.length">No rows match your search.</td></tr>
                   </tbody>
                 </table>
               </div>
             </template>
           </section>
-          <p class="triage-status"><strong>AI Analysis</strong> <span>{{ analysisLabels[selected.report.triage] }}</span></p>
+          <p class="triage-status"><strong>AI Analysis</strong> <span>{{ analysisLabels[selected.report.triage_status] }}</span></p>
           <details class="report-json">
             <summary>Raw Report Data (JSON)</summary>
-            <pre>{{ JSON.stringify({ results: selected.report.queries }, null, 2) }}</pre>
+            <pre>{{ JSON.stringify({ results: selectedReport.results }, null, 2) }}</pre>
           </details>
         </template>
 
         <template v-else-if="selected.kind === 'change'">
           <div class="result">
-            <h4>Source Query</h4>
-            <p><code>{{ selected.change.query }}</code></p>
-            <h4 class="evidence-heading">Reports Compared</h4>
-            <div class="source-reports">
-              <div><small>Previous Report</small><button type="button" class="panel-close source-link" @click="openReport(selected.change.previous)">Report #{{ selected.change.previous }}</button><small>{{ reportTime(selected.change.previous) }}</small></div>
-              <div><small>New Report</small><button type="button" class="panel-close source-link" @click="openReport(selected.change.current)">Report #{{ selected.change.current }}</button><small>{{ reportTime(selected.change.current) }}</small></div>
-            </div>
-            <h4>Previous and New Values</h4>
-            <div class="table-scroll result-table" tabindex="0" role="region" aria-label="Previous and New Values">
+            <h4>What Changed</h4>
+            <p>Source query <code>{{ selected.change.query_name }}</code></p>
+            <div id="query-comparison-table" class="table-scroll result-table comparison" tabindex="0" role="region" aria-label="Previous and New Query Results">
               <table>
-                <thead><tr><th scope="col">Observation</th><th v-for="column in changeColumns" :key="column" scope="col"><code>{{ column }}</code></th></tr></thead>
-                <tbody>
-                  <tr v-for="row in changeRows" :key="row.label">
+                <thead>
+                  <tr>
+                    <th scope="col" class="comparison-status">Change</th>
+                    <th v-for="side in comparedReports" :key="side.key" scope="col">
+                      <span class="comparison-heading">
+                        <strong>{{ side.label }}</strong>
+                        <button v-if="side.report" type="button" class="panel-close source-link" @click="openReport(side.id)">
+                          Report #{{ side.id }}
+                        </button>
+                        <time v-if="side.report" :datetime="side.report.received_at">{{ fullTime(side.report.received_at) }}</time>
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody v-if="visibleComparisonRows?.length">
+                  <tr v-for="(row, index) in visibleComparisonRows" :key="index" :class="{ 'changed-row': row.label !== 'Unchanged' }">
                     <th scope="row">{{ row.label }}</th>
-                    <template v-if="row.values">
-                      <td v-for="column in changeColumns" :key="column">{{ row.values[column] ?? '—' }}</td>
-                    </template>
-                    <td v-else class="missing-observation" :colspan="Math.max(1, changeColumns.length)">
-                      Row not present in this report.
+                    <td v-for="side in (['previous', 'current'] as const)" :key="side">
+                      <dl v-if="row[side]" class="comparison-fields">
+                        <div v-for="(value, field) in row[side]" :key="field">
+                          <dt>{{ field }}</dt>
+                          <dd><code>{{ cellText(value) }}</code></dd>
+                        </div>
+                      </dl>
+                      <span v-else class="comparison-empty">No matching row.</span>
                     </td>
+                  </tr>
+                </tbody>
+                <tbody v-else>
+                  <tr>
+                    <td colspan="3">{{ comparisonRows ? (unchangedCount ? 'No rows changed.' : 'Both reports returned zero rows.') : comparedReports.some(side => !side.report) ? 'Loading both reports…' : 'This comparison needs successful query results from both reports.' }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
-          </div>
-          <div class="result follow-up">
-            <h4>Suggested Next Check</h4>
-            <p>{{ selected.change.followUp }}</p>
+            <div v-if="unchangedCount" class="comparison-actions">
+              <button type="button" class="panel-close" aria-controls="query-comparison-table"
+                :aria-expanded="showUnchanged" @click="showUnchanged = !showUnchanged">
+                {{ showUnchanged ? 'Hide Unchanged Rows' : `Show ${unchangedCount} Unchanged ${unchangedCount === 1 ? 'Row' : 'Rows'}` }}
+              </button>
+            </div>
           </div>
         </template>
 
-        <div v-else class="result fix-detail">
+        <div v-else-if="selected.kind === 'fix'" class="result fix-detail">
           <p>{{ selected.detail }}</p>
           <section v-if="selected.fix.summary">
             <h4>Proposed Fix</h4>
@@ -341,6 +480,7 @@ h3, h4, p { margin: 0; overflow-wrap: anywhere; }
 h3 { font-size: 1rem; }
 h4 { font-size: .86rem; margin-bottom: 8px; }
 p, small, .count { color: var(--muted); font-size: .8rem; }
+.activity-availability { margin-top: 4px; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .filters label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .75rem; }
 select { max-width: 100%; padding: 5px 7px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font: inherit; }
@@ -381,7 +521,6 @@ tr:last-child > td, tr:last-child > th[scope="row"] { border-bottom: 0; }
 .result-heading code { overflow-wrap: anywhere; }
 .triage-status { padding: 0 16px 10px; }
 .triage-status strong { color: var(--text); margin-right: 6px; }
-.evidence-heading { margin-top: 14px; }
 .query-list button { display: flex; justify-content: space-between; gap: 8px; background: transparent; color: var(--text); padding: 5px 7px; border: 0; font: inherit; font-size: .8rem; cursor: pointer; text-align: left; }
 .query-list button[aria-pressed="true"], .query-list button:hover { background: var(--code-bg); }
 .query-list button[aria-pressed="true"] { box-shadow: inset 2px 0 var(--accent); }
@@ -390,14 +529,27 @@ tr:last-child > td, tr:last-child > th[scope="row"] { border-bottom: 0; }
 .result { padding: 14px 16px; }
 .result-table { border: 1px solid var(--border); border-radius: 4px; }
 .result-table td { font-family: var(--mono); font-size: .77rem; }
-.result-table .missing-observation { color: var(--muted); font-family: inherit; }
 .report-json { margin: 0 16px 14px; padding-top: 9px; border-top: 1px solid var(--border); }
 summary { cursor: pointer; font-size: .82rem; }
 pre { max-height: 18rem; overflow: auto; padding: 9px; background: var(--code-bg); color: var(--code-text); }
-.source-reports { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 8px 0 12px; }
-.source-reports div { display: grid; justify-items: start; }
-.source-link { margin: 3px 0; color: var(--accent); }
-.follow-up { border-top: 1px solid var(--border); }
+.workspace--comparison { display: block; }
+.workspace--comparison > :first-child { display: none; }
+.comparison { margin-top: 10px; }
+.comparison-actions { margin-top: 10px; }
+.comparison-actions .panel-close { margin-left: 0; }
+.comparison table { table-layout: fixed; min-width: 22rem; }
+.comparison th, .comparison td { vertical-align: top; }
+.comparison-status { width: 23%; }
+.comparison-heading { display: grid; justify-items: start; gap: 4px; }
+.comparison-heading strong { color: var(--text); }
+.comparison-fields { display: grid; gap: 7px; margin: 0; }
+.comparison-fields dt { color: var(--muted); font: .72rem var(--sans, system-ui); }
+.comparison-fields dd { margin: 0; }
+.comparison-empty { color: var(--muted); font-family: system-ui, sans-serif; }
+.source-link { margin: 0; color: var(--accent); }
+.changed-row { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.changed-row th { background: transparent; color: var(--accent); }
+.history-actions { border-top: 1px solid var(--border); padding: 8px 16px; }
 .fix-detail { display: grid; justify-items: stretch; gap: 12px; }
 @media (max-width: 880px) { .workspace--open { display: block; } .workspace--open > :first-child { display: none; } }
 @media (max-width: 520px) {

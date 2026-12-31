@@ -30,6 +30,7 @@ from psycopg.errors import UniqueViolation
 
 from ingest.queries import catalog_for
 from platform_config import configuration
+from storage.query_history import get_report, list_history
 
 from schemas import (
     ClientQuery,
@@ -250,3 +251,21 @@ def remove_client_query(query_id: int = Path(gt=0)):
     if not delete_client_query(query_id):
         raise HTTPException(status_code=404, detail=f"Client query {query_id} does not exist")
     return Response(status_code=204)
+
+
+@router.get("/clients/{client_id}/query-history")
+def query_history(client_id: UUID, response: Response, limit: int = Query(50, ge=1, le=100),
+                  before: int | None = Query(None, ge=1)):
+    """List report summaries and detected query changes for one device."""
+    response.headers["Cache-Control"] = "no-store"
+    return list_history(client_id, limit, before)
+
+
+@router.get("/clients/{client_id}/query-reports/{report_id}")
+def query_report(client_id: UUID, report_id: int, response: Response):
+    """Open one stored report from this device, including its full result rows."""
+    report = get_report(client_id, report_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Query report not found for this device.")
+    response.headers["Cache-Control"] = "no-store"
+    return report

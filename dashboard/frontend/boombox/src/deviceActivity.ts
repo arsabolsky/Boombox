@@ -1,5 +1,4 @@
-import { changes, reportById, reports, type ExampleReport } from './evidenceExamples'
-import type { Endpoint, Remediation } from './types'
+import type { Endpoint, QueryChange, QueryHistory, QueryReportSummary, Remediation } from './types'
 
 export const ACTIVITY_LABEL = { report: 'Query Reports', change: 'Observed Changes', fix: 'Fix Events' }
 
@@ -24,8 +23,8 @@ const FIX_EVENTS = {
 } as const
 
 export type DeviceActivity = ActivitySummary & (
-  | { kind: 'report'; report: ExampleReport }
-  | { kind: 'change'; change: (typeof changes)[number] }
+  | { kind: 'report'; report: QueryReportSummary }
+  | { kind: 'change'; change: QueryChange }
   | { kind: 'fix'; fix: Remediation }
 )
 
@@ -46,31 +45,24 @@ function fixActivity(fix: Remediation): DeviceActivity[] {
   return items
 }
 
-export function buildDeviceActivity(device: Endpoint, fixes: Remediation[], includeSamples: boolean) {
+export function buildDeviceActivity(device: Endpoint, fixes: Remediation[], history: QueryHistory) {
   const items = fixes.filter((fix) => fix.client_id === device.client_id).flatMap(fixActivity)
-
-  if (includeSamples) {
-    for (const report of reports.filter((report) => report.host === device.hostname)) {
-      const count = report.queries.length
-      const errors = report.queries.filter((query) => query.error).length
-      const queryCount = `${count} ${count === 1 ? 'query' : 'queries'}`
-      items.push({
-        id: `report-${report.id}`, kind: 'report', report, at: report.receivedAt,
-        event: 'Query Report Received', title: `Query Report #${report.id}`,
-        detail: errors ? `${queryCount} · ${errors} failed` : queryCount,
-        tone: errors ? 'warning' : 'neutral',
-      })
-    }
-
-    for (const change of changes.filter((change) => change.host === device.hostname)) {
-      const observation = reportById(change.current)
-      if (!observation) continue
-      items.push({
-        id: `change-${change.current}`, kind: 'change', change, at: observation.receivedAt,
-        event: 'Change Observed', title: change.title, detail: change.query, tone: 'neutral',
-      })
-    }
+  for (const report of history.reports) {
+    const count = report.query_summary.length
+    const errors = report.query_summary.filter((query) => query.failed).length
+    const queryCount = `${count} ${count === 1 ? 'query' : 'queries'}`
+    items.push({
+      id: `report-${report.id}`, kind: 'report', report, at: report.received_at,
+      event: 'Query Report Received', title: `Query Report #${report.id}`,
+      detail: errors ? `${queryCount} · ${errors} failed` : queryCount,
+      tone: errors ? 'warning' : 'neutral',
+    })
   }
-
+  for (const change of history.changes) {
+    items.push({
+      id: `change-${change.id}`, kind: 'change', change, at: change.received_at,
+      event: 'Change Observed', title: change.query_name, tone: 'neutral',
+    })
+  }
   return items.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
 }

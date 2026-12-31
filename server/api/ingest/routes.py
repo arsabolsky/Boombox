@@ -21,10 +21,9 @@ from remediation.save import write_and_save_fix
 from schemas import Client, Decision, Query, RegisterRequest, RegisterResponse, Results
 from storage.database import (
     insert_client,
-    record_client_activity,
-    save_query_report,
     set_query_report_triage_status,
 )
+from storage.query_history import save_report
 from triage.decision import decide
 
 router = APIRouter(prefix="/api/v1", tags=["client"])
@@ -51,7 +50,6 @@ def poll_queries(client: Client = Depends(current_client)):
 
     Run each one, then POST the rows to /api/v1/results.
     """
-    record_client_activity(client.client_id, polled=True)
     return queries_for(client)
 
 
@@ -72,7 +70,7 @@ def results(
     Saves the full report before triage and returns the triage decision.
     If a finding needs a fix script, the server prepares it in the background.
     """
-    report_id = save_query_report(client.client_id, payload)
+    report_id = save_report(client.client_id, payload, [query.model_dump() for query in body.results])
     missing = keys_missing()
     if missing:
         set_query_report_triage_status(report_id, "unavailable")
