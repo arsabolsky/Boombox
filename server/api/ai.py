@@ -22,21 +22,20 @@ import tempfile
 from openai import OpenAI
 from pydantic import BaseModel
 
+from platform_config import PlatformConfig, configuration
 from usage import record
 
-AI_PROVIDER = os.getenv("AI_PROVIDER", "openai").strip().lower()  # openai or copilot
-COPILOT_MODEL = os.getenv("COPILOT_MODEL", "auto")  # Student and Free plans can only use "auto"
 COPILOT_TIMEOUT = 300  # seconds to wait for one answer (a fix script can take a while)
 
 
-def ask(purpose, model, instructions, text, schema, effort, client_id):
+def ask(purpose, model, instructions, text, schema, effort, client_id, config: PlatformConfig):
     """Ask the configured AI (AI_PROVIDER) and return an instance of `schema`.
 
     `model` and `effort` are the OpenAI settings; the Copilot path uses COPILOT_MODEL.
     """
-    if AI_PROVIDER == "copilot":
-        return ask_copilot(purpose, instructions, text, schema, client_id)
-    response = OpenAI().responses.parse(
+    if config.value("AI_PROVIDER").lower() == "copilot":
+        return ask_copilot(purpose, instructions, text, schema, client_id, config)
+    response = OpenAI(api_key=config.secret("OPENAI_API_KEY")).responses.parse(
         model=model,
         instructions=instructions,
         input=text,
@@ -47,18 +46,25 @@ def ask(purpose, model, instructions, text, schema, effort, client_id):
     return response.output_parsed
 
 
-def ask_copilot(purpose, instructions, text, schema, client_id):
+def ask_copilot(purpose, instructions, text, schema, client_id, config: PlatformConfig):
     """Ask GitHub Copilot and return an instance of `schema`. Tries once more if the reply doesn't fit."""
     try:
-        return asyncio.run(_copilot_call(purpose, instructions, text, schema, client_id))
+        return asyncio.run(_copilot_call(purpose, instructions, text, schema, client_id, config))
     except (ValueError, RuntimeError):  # no answer, or JSON that doesn't fit the schema
-        return asyncio.run(_copilot_call(purpose, instructions, text, schema, client_id))
+        return asyncio.run(_copilot_call(purpose, instructions, text, schema, client_id, config))
 
 
-async def _copilot_call(purpose, instructions, text, schema, client_id):
+async def _copilot_call(purpose, instructions, text, schema, client_id, config):
     """One Copilot session: no tools, our instructions as the whole system prompt, JSON answer."""
     from copilot import CopilotClient, RuntimeConnection  # only needed when Copilot is used
 
+    model = config.value("COPILOT_MODEL")
+    token = config.secret("COPILOT_GITHUB_TOKEN")
+    # The runtime needs its Copilot credentials, not Boombox's settings credentials.
+    child_environment = dict(os.environ)
+    for name in ("BOOMBOX_SETTINGS_ADMIN_KEY", "BOOMBOX_SETTINGS_ENCRYPTION_KEY", "DISCORD_WEBHOOK_URL",
+                 "OPENAI_API_KEY", "TYPESAFE_API_KEY", "DATABASE_URL"):
+        child_environment.pop(name, None)
     usage = []  # one entry per model call Copilot makes for us
 
     def on_event(event):
@@ -67,10 +73,13 @@ async def _copilot_call(purpose, instructions, text, schema, client_id):
 
     with tempfile.TemporaryDirectory(prefix="boombox-copilot-") as folder:
         # A separate runtime process (not in-process), so a crash in it can't take the API down.
-        runtime = RuntimeConnection.for_spawned_stdio(base_directory=folder, working_directory=folder)
-        async with CopilotClient(mode="empty", runtime=runtime) as client:
+        runtime = RuntimeConnection.for_spawned_stdio(
+            base_directory=folder, working_directory=folder, env=child_environment,
+        )
+        github = {"token": token} if token else None
+        async with CopilotClient(mode="empty", runtime=runtime, github=github) as client:
             async with await client.create_session(
-                model=COPILOT_MODEL,
+                model=model,
                 system_message={"mode": "replace", "content": instructions},
                 tools={"available_tools": []},  # no shell, files, web or anything else
                 working_directory=folder,
@@ -82,7 +91,7 @@ async def _copilot_call(purpose, instructions, text, schema, client_id):
                         text, response_schema=strict_schema(schema), timeout=COPILOT_TIMEOUT
                     )
                 finally:
-                    save_copilot_usage(purpose, usage, client_id)
+                    save_copilot_usage(purpose, usage, client_id, model)
     if reply is None:
         raise ValueError("Copilot finished without an answer")
     return schema.model_validate_json(reply.data.content)
@@ -106,10 +115,10 @@ def strict_schema(schema):
     return result
 
 
-def save_copilot_usage(purpose, usage, client_id):
+def save_copilot_usage(purpose, usage, client_id, model):
     """Record a Copilot call's tokens, and its cost in dollars (Copilot AI credits are $0.01 each)."""
     if not usage:
-        record(purpose, f"copilot/{COPILOT_MODEL}", 0, 0, client_id)
+        record(purpose, f"copilot/{model}", 0, 0, client_id)
         return
     nano_credits = sum((u.copilot_usage.total_nano_aiu or 0) for u in usage if u.copilot_usage)
     record(
@@ -124,10 +133,11 @@ def save_copilot_usage(purpose, usage, client_id):
 
 def keys_missing():
     """Names of the settings the configured providers still need (empty if ready)."""
+    config = configuration()
     missing = []
-    if AI_PROVIDER != "copilot" and not os.getenv("OPENAI_API_KEY"):
+    if config.value("AI_PROVIDER").lower() != "copilot" and not config.configured("OPENAI_API_KEY"):
         missing.append("OPENAI_API_KEY")
-    if os.getenv("TRIAGE_PROVIDER", "jev").strip().lower() != "copilot" and not os.getenv("TYPESAFE_API_KEY"):
+    if config.value("TRIAGE_PROVIDER").lower() != "copilot" and not config.configured("TYPESAFE_API_KEY"):
         missing.append("TYPESAFE_API_KEY")
     return missing
 
@@ -138,4 +148,4 @@ class _Check(BaseModel):
 
 
 if __name__ == "__main__":
-    print(ask_copilot("check", "Answer with the JSON asked for.", "What is 2+2?", _Check, None))
+    print(ask_copilot("check", "Answer with the JSON asked for.", "What is 2+2?", _Check, None, configuration()))

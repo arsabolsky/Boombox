@@ -22,7 +22,6 @@ The dashboard website (dashboard/) calls these through nginx. They don't check w
 is calling yet: anyone who can reach the server can review fixes and change queries.
 """
 
-import os
 from typing import Literal
 from uuid import UUID
 
@@ -30,6 +29,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Response
 from psycopg.errors import UniqueViolation
 
 from ingest.queries import catalog_for
+from platform_config import configuration
 
 from schemas import (
     ClientQuery,
@@ -119,7 +119,7 @@ def settings():
     return Settings(
         auto_approve=get_setting("auto_approve", False),
         discord_notifications_enabled=get_setting("discord_notifications_enabled", True),
-        discord_webhook_configured=bool(os.getenv("DISCORD_WEBHOOK_URL", "").strip()),
+        discord_webhook_configured=configuration().configured("DISCORD_WEBHOOK_URL"),
     )
 
 

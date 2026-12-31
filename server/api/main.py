@@ -10,7 +10,6 @@ Run it:   uv run uvicorn main:app --reload --port 8080     then open http://loca
 """
 
 import logging
-import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -19,6 +18,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from dashboard.routes import router as dashboard_router
 from ingest.queries import add_missing_default_queries
 from ingest.routes import router as client_router
+from platform_config import configuration, router as platform_settings_router
 from remediation.routes import router as remediation_router
 from schemas import Health
 from storage.database import database_ok, ensure_schema
@@ -29,7 +29,7 @@ async def lifespan(app: FastAPI):
     ensure_schema()  # tables added after the first schema.sql (judge, settings, AI costs)
     # Clients registered before queries moved into the database get their defaults once.
     add_missing_default_queries()
-    if not os.getenv("DISCORD_WEBHOOK_URL", "").strip():
+    if not configuration().configured("DISCORD_WEBHOOK_URL"):
         logging.getLogger("uvicorn.error").info(
             "Discord notifications are inactive: the optional DISCORD_WEBHOOK_URL is not configured."
         )
@@ -40,6 +40,7 @@ app = FastAPI(title="Boombox API", description=__doc__, lifespan=lifespan)
 app.include_router(client_router)
 app.include_router(remediation_router)
 app.include_router(dashboard_router)
+app.include_router(platform_settings_router)
 
 
 @app.get("/", include_in_schema=False)

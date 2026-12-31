@@ -33,6 +33,8 @@ services:
       DATABASE_URL: postgresql://boombox:boombox@database:5432/boombox
       TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}   # blank: POST /api/v1/results answers 503
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      BOOMBOX_SETTINGS_ADMIN_KEY: ${BOOMBOX_SETTINGS_ADMIN_KEY:-}
+      BOOMBOX_SETTINGS_ENCRYPTION_KEY: ${BOOMBOX_SETTINGS_ENCRYPTION_KEY:-}
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
       JEV_MODEL: ${JEV_MODEL:-jev-latest}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6.1-sol}   # or gpt-6-luna: about 30x cheaper

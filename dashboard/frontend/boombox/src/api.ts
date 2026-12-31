@@ -228,3 +228,48 @@ export async function getUsage(days: number): Promise<UsageSummary> {
   if (state.usingMock) return demo.usage(days)
   return tryFetch<UsageSummary>(`${BASE}/usage?days=${days}`)
 }
+
+export interface PlatformSettings {
+  editable: boolean
+  values: Record<string, string>
+  configured: Record<string, boolean>
+}
+
+const demoPlatformSettings: PlatformSettings = {
+  editable: true,
+  values: {
+    TRIAGE_PROVIDER: 'jev',
+    AI_PROVIDER: 'openai',
+    JEV_MODEL: 'jev-latest',
+    OPENAI_MODEL: 'gpt-6.1-sol',
+    OPENAI_REASONING_EFFORT: 'low',
+    JUDGE_MODEL: '',
+    COPILOT_MODEL: 'auto',
+  },
+  configured: {
+    DISCORD_WEBHOOK_URL: true,
+    OPENAI_API_KEY: true,
+    TYPESAFE_API_KEY: true,
+    COPILOT_GITHUB_TOKEN: false,
+  },
+}
+
+export async function getPlatformSettings(): Promise<PlatformSettings> {
+  if (state.usingMock) return structuredClone(demoPlatformSettings)
+  return tryFetch<PlatformSettings>(`${BASE}/platform-settings`, { cache: 'no-store' })
+}
+
+export async function savePlatformSettings(changes: Record<string, string>, key: string): Promise<PlatformSettings> {
+  if (state.usingMock) {
+    for (const [name, value] of Object.entries(changes)) {
+      if (name in demoPlatformSettings.values) demoPlatformSettings.values[name] = value
+      if (name in demoPlatformSettings.configured) demoPlatformSettings.configured[name] = Boolean(value)
+    }
+    return getPlatformSettings()
+  }
+  return tryFetch<PlatformSettings>(`${BASE}/platform-settings`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', 'X-Settings-Key': key },
+    body: JSON.stringify(changes),
+  })
+}

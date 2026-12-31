@@ -554,6 +554,18 @@ def set_judge_result(remediation_id, decision, reason):
         )
 
 
+def update_setting_fields(key, values):
+    """Update supplied fields of one JSON setting without losing concurrent edits."""
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO settings (key, value) VALUES (%s, %s)
+            ON CONFLICT (key) DO UPDATE SET value = settings.value || EXCLUDED.value;
+            """,
+            (key, Jsonb(values)),
+        )
+
+
 def get_setting(key, default=None):
     with get_connection() as conn:
         row = conn.execute("SELECT value FROM settings WHERE key = %s;", (key,)).fetchone()

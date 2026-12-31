@@ -10,16 +10,14 @@ Everything else still waits for a person.
 """
 
 import json
-import os
 from typing import Literal
 
 from pydantic import BaseModel
 
 from ai import ask
-from analysis.remediation import OPENAI_MODEL, Fix
+from analysis.remediation import Fix
+from platform_config import configuration
 from schemas import Client, Finding
-
-JUDGE_MODEL = os.getenv("JUDGE_MODEL") or OPENAI_MODEL  # blank means the same model as the fix writer
 
 INSTRUCTIONS = """\
 You are the safety judge of an endpoint security tool. Another model wrote a script to
@@ -67,4 +65,6 @@ def judge_fix(client: Client, findings: list[Finding], attack: list[dict], fix: 
         "fix": {"title": fix.title, "explanation": fix.explanation, "script": fix.script},
     }
     # OpenAI, or GitHub Copilot when AI_PROVIDER=copilot (see ai.py).
-    return ask("judge", JUDGE_MODEL, INSTRUCTIONS, json.dumps(details, indent=2), Verdict, "low", client.client_id)
+    config = configuration()
+    model = config.value("JUDGE_MODEL") or config.value("OPENAI_MODEL")
+    return ask("judge", model, INSTRUCTIONS, json.dumps(details, indent=2), Verdict, "low", client.client_id, config)
