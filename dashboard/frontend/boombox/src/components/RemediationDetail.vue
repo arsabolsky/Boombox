@@ -2,29 +2,34 @@
 import { computed, ref, watch } from 'vue'
 import type { Remediation } from '../types'
 import { fullTime } from '../time'
+import { store } from '../store'
 import SeverityBadge from './SeverityBadge.vue'
 import StatusBadge from './StatusBadge.vue'
+import RemediationExecution from './RemediationExecution.vue'
+import { isApproved } from '../status'
 
 const props = defineProps<{
   item: Remediation | null
   busy: boolean
+  emptyMessage?: string
+  saveDraft?: (id: number, script: string) => Promise<boolean>
 }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'approve', payload: { id: number; script: string }): void
   (e: 'deny', id: number): void
-  (e: 'save', payload: { id: number; script: string }): void
 }>()
 
 const editing = ref(false)
 const draftScript = ref('')
 
 watch(
-  () => props.item,
-  (item) => {
-    editing.value = false
-    draftScript.value = item?.proposed_script ?? ''
+  () => [props.item?.id, props.item?.status, props.item?.proposed_script] as const,
+  ([id, status, script], previous) => {
+    if (id !== previous?.[0] || status !== 'pending_review') editing.value = false
+    // Keep unsaved edits when this same remediation is refreshed.
+    if (!editing.value) draftScript.value = script ?? ''
   },
   { immediate: true },
 )
@@ -38,10 +43,11 @@ function toggleEdit() {
   }
 }
 
-function saveScript() {
-  if (!props.item || !dirty.value) return
-  emit('save', { id: props.item.id, script: draftScript.value })
-  editing.value = false
+async function saveScript() {
+  const id = props.item?.id
+  if (id === undefined || !dirty.value || !props.saveDraft || props.busy) return
+  const saved = await props.saveDraft(id, draftScript.value)
+  if (saved && props.item?.id === id) editing.value = false
 }
 
 const copyState = ref<'idle' | 'copied' | 'failed'>('idle')
@@ -85,13 +91,13 @@ async function copyScript() {
 </script>
 
 <template>
-  <aside class="detail" :class="{ 'detail--open': item }">
+  <aside tabindex="-1" aria-label="Remediation Details" class="detail" :class="{ 'detail--open': item }">
     <template v-if="item">
       <header class="detail__head">
         <div class="detail__head-top">
           <SeverityBadge :severity="item.severity" />
-          <StatusBadge :status="item.status" />
-          <button class="icon-btn" title="Close" @click="emit('close')">✕</button>
+          <StatusBadge :status="item.status === 'executed' ? 'approved' : item.status" />
+          <button type="button" class="panel-close" aria-label="Close Remediation Details" title="Close Details" @click="emit('close')">✕</button>
         </div>
         <h2 class="detail__title">{{ item.title }}</h2>
         <div class="detail__meta">
@@ -104,36 +110,35 @@ async function copyScript() {
       </header>
 
       <section v-if="item.hostname || item.client_id" class="section">
-        <h3 class="section__label">Affected client</h3>
+        <h3 class="section__label">Affected Device</h3>
         <div class="client">
-          <span class="client__host">{{ item.hostname ?? 'Unknown host' }}</span>
-          <span v-if="item.client_id" class="client__id mono">{{ item.client_id }}</span>
+          <span class="client__host">{{ item.hostname ?? 'Unknown Device' }}</span>
+          <a v-if="item.hostname && store.endpoints.some((device) => device.client_id === item?.client_id)"
+            :href="`#/clients?device=${encodeURIComponent(item.hostname)}&fix=${item.id}`"
+          >
+            View Device Activity
+          </a>
         </div>
       </section>
 
-      <section class="section">
-        <h3 class="section__label">LLM analysis</h3>
-        <p class="analysis">{{ item.summary || 'No summary provided.' }}</p>
-      </section>
+      <RemediationExecution v-if="isApproved(item)" :key="item.id" :item="item" />
 
-      <section v-if="item.judge_decision" class="section">
-        <h3 class="section__label">LLM judge</h3>
-        <p class="judge">
-          <span class="judge__badge" :class="`judge__badge--${item.judge_decision}`">
-            {{ item.judge_decision === 'approve' ? 'Safe to run' : 'Needs a person' }}
-          </span>
-          {{ item.judge_reason }}
-        </p>
+      <section class="section">
+        <h3 class="section__label">Remediation Summary</h3>
+        <p class="analysis">{{ item.summary || 'No summary provided.' }}</p>
       </section>
 
       <section class="section">
         <div class="section__row">
-          <h3 class="section__label">Proposed remediation script</h3>
+          <h3 class="section__label">{{ item.status === 'pending_review' ? 'Proposed Remediation Script' : 'Remediation Script' }}</h3>
           <div class="script-actions">
             <button class="link-btn" :disabled="!draftScript" @click="copyScript">
-              {{ copyState === 'copied' ? 'Copied!' : copyState === 'failed' ? 'Copy failed' : 'Copy' }}
+              {{ copyState === 'copied' ? 'Copied' : copyState === 'failed' ? 'Copy Failed' : 'Copy' }}
             </button>
-            <template v-if="item.status === 'pending_review'">
+            <span v-if="copyState !== 'idle'" class="copy-feedback" role="status">
+              {{ copyState === 'copied' ? 'Script copied.' : 'The script could not be copied.' }}
+            </span>
+            <template v-if="item.status === 'pending_review' && saveDraft">
               <button
                 v-if="editing"
                 class="link-btn"
@@ -154,19 +159,25 @@ async function copyScript() {
           v-model="draftScript"
           class="script-edit"
           spellcheck="false"
+          aria-label="Remediation Script"
+          :readonly="busy"
           rows="10"
         />
         <pre v-else class="script"><code>{{ draftScript || '# (no script proposed)' }}</code></pre>
         <p v-if="editing" class="edit-note">
-          Save to store your changes, or approve to save and deploy the edited script.
+          Save your changes, or approve to save them and queue the script for the next endpoint poll.
         </p>
       </section>
 
       <section v-if="item.status !== 'pending_review'" class="review-note">
-        <StatusBadge :status="item.status" />
-        <span v-if="item.reviewed_by === 'llm-judge'">automatically by the LLM judge ·</span>
+        <StatusBadge :status="item.status === 'executed' ? 'approved' : item.status" />
+        <span v-if="item.reviewed_by === 'llm-judge'">Approved automatically ·</span>
         {{ fullTime(item.reviewed_at) }}
       </section>
+
+      <p v-if="item.status === 'pending_review' && !draftScript.trim()" class="edit-note">
+        Add a script before approving this remediation.
+      </p>
 
       <footer v-if="item.status === 'pending_review'" class="actions">
         <button class="btn btn--deny" :disabled="busy" @click="emit('deny', item.id)">
@@ -174,23 +185,25 @@ async function copyScript() {
         </button>
         <button
           class="btn btn--approve"
-          :disabled="busy"
+          :disabled="busy || !draftScript.trim()"
           @click="emit('approve', { id: item.id, script: draftScript })"
         >
-          {{ busy ? 'Working…' : 'Approve & deploy' }}
+          {{ busy ? 'Working…' : 'Approve & Queue' }}
         </button>
       </footer>
     </template>
 
     <div v-else class="placeholder">
       <div class="placeholder__icon">🛡️</div>
-      <p>Select an alert to review the analysis and proposed fix.</p>
+      <p>{{ emptyMessage ?? 'Select an alert to review the evidence and proposed fix.' }}</p>
     </div>
   </aside>
 </template>
 
 <style scoped>
 .detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -207,21 +220,6 @@ async function copyScript() {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-.icon-btn {
-  margin-left: auto;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  border-radius: 6px;
-  width: 28px;
-  height: 28px;
-  cursor: pointer;
-  font-size: 0.8rem;
-}
-.icon-btn:hover {
-  color: var(--text);
-  border-color: var(--muted);
 }
 .detail__title {
   font-size: 1.15rem;
@@ -256,6 +254,13 @@ async function copyScript() {
   line-height: 1.55;
   color: var(--text);
 }
+.copy-feedback {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .script-actions {
   display: flex;
   gap: 12px;
@@ -285,10 +290,6 @@ async function copyScript() {
   font-weight: 600;
   font-size: 0.95rem;
 }
-.client__id {
-  font-size: 0.74rem;
-  color: var(--muted);
-}
 .mono {
   font-family: var(--mono);
 }
@@ -311,35 +312,12 @@ async function copyScript() {
   box-sizing: border-box;
 }
 .script-edit:focus {
-  outline: none;
   border-color: var(--accent);
 }
 .edit-note {
   font-size: 0.75rem;
   color: var(--status-pending);
   margin: 8px 0 0;
-}
-.judge {
-  margin: 0;
-  font-size: 0.88rem;
-  line-height: 1.55;
-}
-.judge__badge {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 1px 8px;
-  border-radius: 6px;
-  margin-right: 6px;
-  border: 1px solid;
-}
-.judge__badge--approve {
-  color: var(--status-approved);
-  border-color: color-mix(in srgb, var(--status-approved) 45%, transparent);
-}
-.judge__badge--needs_review {
-  color: var(--status-pending);
-  border-color: color-mix(in srgb, var(--status-pending) 45%, transparent);
 }
 .review-note {
   font-size: 0.82rem;
@@ -389,5 +367,11 @@ async function copyScript() {
 .placeholder__icon {
   font-size: 2.4rem;
   margin-bottom: 12px;
+}
+@media (max-width: 1180px) {
+  .detail { position: static; max-height: none; overflow: visible; }
+}
+@media (max-width: 520px) {
+  .detail { padding: 14px; }
 }
 </style>

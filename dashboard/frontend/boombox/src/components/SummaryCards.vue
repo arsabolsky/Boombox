@@ -20,19 +20,19 @@ const stats = computed(() => {
 <template>
   <div class="cards">
     <div class="card card--accent">
-      <div class="card__label">Pending review</div>
+      <div class="card__label">Pending Review</div>
       <div class="card__value">{{ stats.pending }}</div>
       <div class="card__sub">{{ stats.critical }} critical awaiting action</div>
     </div>
     <div class="card">
-      <div class="card__label">Total alerts</div>
+      <div class="card__label">Total Alerts</div>
       <div class="card__value">{{ stats.total }}</div>
       <div class="card__sub">across all endpoints</div>
     </div>
     <div class="card">
       <div class="card__label">Approved</div>
       <div class="card__value card__value--ok">{{ stats.approved }}</div>
-      <div class="card__sub">fixes deployed</div>
+      <div class="card__sub">review approvals</div>
     </div>
     <div class="card">
       <div class="card__label">Denied</div>

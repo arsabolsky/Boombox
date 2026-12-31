@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { store } from '../store'
+import { SEVERITY_RANK, store } from '../store'
 import { checkHealth, getUsage } from '../api'
 import type { UsageSummary } from '../types'
 import { dailyBuckets, duration, median, reviewMs } from '../stats'
@@ -10,6 +10,8 @@ import HBarChart from '../components/charts/HBarChart.vue'
 import SeverityBadge from '../components/SeverityBadge.vue'
 import StatusBadge from '../components/StatusBadge.vue'
 import { fullTime, timeAgo } from '../time'
+import SortButton from '../components/SortButton.vue'
+import { matchesSearch, sortTime, useTableSort } from '../tableSort'
 
 const DAY = 86_400_000
 const range = ref<7 | 14 | 30>(14)
@@ -18,20 +20,41 @@ const range = ref<7 | 14 | 30>(14)
 const usage = ref<UsageSummary | null>(null)
 const usageError = ref<string | null>(null)
 const PURPOSE: Record<string, string> = {
-  triage: 'Triage (Jev)',
-  fix: 'Write fix (OpenAI)',
-  judge: 'Judge (OpenAI)',
+  triage: 'AI Analysis',
+  fix: 'Script Generation',
+  judge: 'AI Review',
 }
-async function loadUsage() {
+const costColumns = [
+  { key: 'purpose', label: 'Step' },
+  { key: 'model', label: 'Model' },
+  { key: 'calls', label: 'Calls', numeric: true },
+  { key: 'tokens', label: 'Tokens (In / Out)', numeric: true },
+  { key: 'cost_usd', label: 'Cost', numeric: true },
+] as const
+const costSort = useTableSort<(typeof costColumns)[number]['key']>('cost_usd', 'descending')
+const costSearch = ref('')
+const usageRows = computed(() => costSort.sort(
+  (usage.value?.rows ?? []).filter((row) => matchesSearch(costSearch.value, PURPOSE[row.purpose] ?? row.purpose, row.model)),
+  (row, column) => {
+    if (column === 'tokens') return row.input_tokens + row.output_tokens
+    if (column === 'purpose') return PURPOSE[row.purpose] ?? row.purpose
+    return row[column]
+  },
+))
+watch([range, () => store.lastLoaded], async ([days], _previous, onCleanup) => {
+  let outdated = false
+  onCleanup(() => { outdated = true })
   try {
-    usage.value = await getUsage(range.value)
+    const report = await getUsage(days)
+    if (outdated) return
+    usage.value = report
     usageError.value = null
   } catch (e) {
+    if (outdated) return
     usage.value = null
     usageError.value = e instanceof Error ? e.message : String(e)
   }
-}
-watch([range, () => store.lastLoaded], loadUsage, { immediate: true })
+}, { immediate: true })
 // AI calls cost fractions of a cent, so show 4 decimals under $1.
 const money = (n: number) => (n < 1 ? `$${n.toFixed(4)}` : `$${n.toFixed(2)}`)
 
@@ -135,11 +158,29 @@ const topAlerts = computed(() => {
 const clientName = (r: { hostname: string | null; client_id: string | null }) =>
   r.hostname ?? (r.client_id ? r.client_id.slice(0, 8) : 'Unknown')
 
-const recentAlerts = computed(() =>
-  [...inRange.value]
-    .sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
-    .slice(0, 10),
-)
+const alertColumns = [
+  { key: 'severity', label: 'Severity' },
+  { key: 'title', label: 'Alert' },
+  { key: 'device', label: 'Device' },
+  { key: 'status', label: 'Review' },
+  { key: 'created_at', label: 'Detected', numeric: true },
+] as const
+const alertSearch = ref('')
+const alertSeverity = ref('')
+const alertSort = useTableSort<(typeof alertColumns)[number]['key']>('created_at', 'descending')
+const recentAlerts = computed(() => {
+  const matching = inRange.value.filter((row) =>
+    (!alertSeverity.value || row.severity === alertSeverity.value) &&
+    matchesSearch(alertSearch.value, row.title, clientName(row)),
+  )
+  const recent = [...matching].sort((a, b) => (sortTime(b.created_at) ?? 0) - (sortTime(a.created_at) ?? 0)).slice(0, 10)
+  return alertSort.sort(recent, (row, column) => {
+    if (column === 'severity') return SEVERITY_RANK[row.severity]
+    if (column === 'device') return clientName(row)
+    if (column === 'created_at') return sortTime(row.created_at)
+    return column === 'status' && isApproved(row) ? 'approved' : row[column]
+  })
+})
 
 const clientRows = computed(() => {
   const counts = new Map<string, number>()
@@ -169,10 +210,12 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
         Refreshed {{ store.lastLoaded.toLocaleTimeString() }}
       </span>
 
-      <div class="range" role="group" aria-label="Time range">
+      <div class="range" role="group" aria-label="Time Range">
         <button
           v-for="d in [7, 14, 30] as const"
           :key="d"
+          type="button"
+          :aria-pressed="range === d"
           :class="{ active: range === d }"
           @click="range = d"
         >
@@ -183,7 +226,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 
     <div class="tiles">
       <div class="tile">
-        <div class="tile__label">Pending review</div>
+        <div class="tile__label">Pending Review</div>
         <div class="tile__value">{{ pending.length }}</div>
         <div class="tile__sub">
           {{ pendingCritical }} high/critical ·
@@ -191,7 +234,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
         </div>
       </div>
       <div class="tile">
-        <div class="tile__label">Alerts, last {{ range }} days</div>
+        <div class="tile__label">Alerts, Last {{ range }} Days</div>
         <div class="tile__value">{{ inRange.length }}</div>
         <div class="tile__sub">
           <template v-if="alertDelta === null">no prior period to compare</template>
@@ -201,12 +244,12 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
         </div>
       </div>
       <div class="tile">
-        <div class="tile__label">Approval rate</div>
+        <div class="tile__label">Approval Rate</div>
         <div class="tile__value">{{ pct(approvalRate) }}</div>
         <div class="tile__sub">of {{ reviewed.length }} fixes reviewed</div>
       </div>
       <div class="tile">
-        <div class="tile__label">Median time to decide</div>
+        <div class="tile__label">Median Time to Decide</div>
         <div class="tile__value">{{ medianDecision === null ? '—' : duration(medianDecision) }}</div>
         <div class="tile__sub">alert created → decision</div>
       </div>
@@ -215,7 +258,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
     <div class="panels">
       <section class="panel panel--wide">
         <header class="panel__head">
-          <h2>Alerts per day</h2>
+          <h2>Alerts per Day</h2>
           <span class="muted">by current status</span>
         </header>
         <StackedBarChart :data="perDay as unknown as Record<string, unknown>[]" :series="SERIES" label-key="label" />
@@ -223,76 +266,100 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 
       <section class="panel panel--wide">
         <header class="panel__head">
-          <h2>AI cost</h2>
+          <h2>AI Cost</h2>
           <span class="muted">last {{ range }} days · estimates from token counts</span>
         </header>
         <p v-if="usageError" class="muted">{{ usageError }}</p>
         <p v-else-if="!usage || !usage.rows.length" class="muted">No AI calls in this range.</p>
-        <table v-else class="table">
+        <template v-else>
+        <input v-model="costSearch" class="table-search dashboard-table-filter" type="search" placeholder="Filter step or model…" aria-label="Filter AI Cost" />
+        <div class="table-scroll" tabindex="0" role="region" aria-label="AI Cost Table">
+        <table class="table">
           <thead>
             <tr>
-              <th>Step</th>
-              <th>Model</th>
-              <th class="num">Calls</th>
-              <th class="num">Tokens in / out</th>
-              <th class="num">Cost</th>
+              <th v-for="column in costColumns" :key="column.key" scope="col"
+                :class="{ num: 'numeric' in column }" :aria-sort="costSort.directionFor(column.key)"
+                :title="column.key === 'tokens' ? 'Sort by total input and output tokens' : undefined">
+                <SortButton :label="column.label" :direction="costSort.directionFor(column.key)"
+                  @sort="costSort.change(column.key, 'numeric' in column ? 'descending' : 'ascending')" />
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in usage.rows" :key="r.purpose + r.model">
+            <tr v-for="r in usageRows" :key="`${r.purpose}:${r.model}`">
               <td>{{ PURPOSE[r.purpose] ?? r.purpose }}</td>
               <td class="mono">{{ r.model }}</td>
               <td class="num">{{ r.calls.toLocaleString() }}</td>
               <td class="num">{{ r.input_tokens.toLocaleString() }} / {{ r.output_tokens.toLocaleString() }}</td>
               <td class="num">{{ money(r.cost_usd) }}</td>
             </tr>
-            <tr class="total">
-              <td colspan="4">Total</td>
-              <td class="num">{{ money(usage.total_cost_usd) }}</td>
-            </tr>
+            <tr v-if="!usageRows.length"><td colspan="5">No AI calls match your search.</td></tr>
           </tbody>
+          <tfoot v-if="usageRows.length">
+            <tr class="total">
+              <td colspan="4">{{ costSearch.trim() ? 'Filtered Total' : 'Total' }}</td>
+              <td class="num">{{ money(costSearch.trim() ? usageRows.reduce((total, row) => total + row.cost_usd, 0) : usage.total_cost_usd) }}</td>
+            </tr>
+          </tfoot>
         </table>
+        </div>
+        </template>
         <p v-if="usage && usage.rows.length" class="muted averages">
           <span v-if="usage.per_fix_usd !== null">
-            <strong>{{ money(usage.per_fix_usd) }}</strong> per fix (OpenAI writing it + the judge)
+            <strong>{{ money(usage.per_fix_usd) }}</strong> per fix, including AI Review
           </span>
           <span v-if="usage.triage_per_client_hour_usd !== null">
-            <strong>{{ money(usage.triage_per_client_hour_usd) }}</strong> triage per client per hour it's running (Jev)
+            <strong>{{ money(usage.triage_per_client_hour_usd) }}</strong> in AI Analysis per device per hour
           </span>
         </p>
       </section>
 
       <section class="panel panel--wide">
         <header class="panel__head">
-          <h2>Recent alerts</h2>
-          <span class="muted">latest 10 · which client raised each alert</span>
+          <h2>Recent Alerts</h2>
+          <span class="muted">Up to 10 matching alerts</span>
         </header>
-        <table v-if="recentAlerts.length" class="table">
+        <div class="dashboard-table-filter">
+          <input v-model="alertSearch" class="table-search" type="search" placeholder="Search alert or device…" aria-label="Search Recent Alerts" />
+          <select v-model="alertSeverity" class="table-search" aria-label="Recent Alert Severity">
+            <option value="">All Severities</option>
+            <option v-for="level in SEVERITIES" :key="level" :value="level">{{ level[0]?.toUpperCase() }}{{ level.slice(1) }}</option>
+          </select>
+        </div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Recent Alerts Table">
+        <table class="table">
           <thead>
             <tr>
-              <th>Severity</th>
-              <th>Alert</th>
-              <th>Client</th>
-              <th>Status</th>
-              <th class="num">Age</th>
+              <th v-for="column in alertColumns" :key="column.key" scope="col" :class="{ num: 'numeric' in column }" :aria-sort="alertSort.directionFor(column.key)">
+                <SortButton :label="column.label" :direction="alertSort.directionFor(column.key)"
+                  @sort="alertSort.change(column.key, column.key === 'created_at' ? 'descending' : 'ascending')" />
+              </th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="r in recentAlerts" :key="r.id">
+            <tr v-for="r in recentAlerts" :key="r.id" class="alert-row">
               <td><SeverityBadge :severity="r.severity" /></td>
-              <td class="alert-title">{{ r.title }}</td>
-              <td :title="r.client_id ?? ''"><strong>{{ clientName(r) }}</strong></td>
-              <td><StatusBadge :status="r.status" /></td>
+              <td class="alert-title">
+                <a
+                  v-if="r.status === 'pending_review' || isReviewed(r)"
+                  class="table-row-action"
+                  :href="`#/${isReviewed(r) ? 'backlog' : 'review'}?fix=${r.id}`"
+                >{{ r.title }}</a>
+                <span v-else>{{ r.title }}</span>
+              </td>
+              <td><strong>{{ clientName(r) }}</strong></td>
+              <td><StatusBadge :status="r.status === 'executed' ? 'approved' : r.status" /></td>
               <td class="num muted" :title="fullTime(r.created_at)">{{ timeAgo(r.created_at) }}</td>
             </tr>
+            <tr v-if="!recentAlerts.length"><td colspan="5">No alerts match these filters.</td></tr>
           </tbody>
         </table>
-        <p v-else class="muted">No alerts in this range.</p>
+        </div>
       </section>
 
       <section class="panel">
         <header class="panel__head">
-          <h2>Alerts by client</h2>
+          <h2>Alerts by Client</h2>
           <span class="muted">top 6</span>
         </header>
         <HBarChart :rows="clientRows" empty-text="No alerts in this range." />
@@ -300,7 +367,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 
       <section class="panel">
         <header class="panel__head">
-          <h2>Severity mix</h2>
+          <h2>Severity Mix</h2>
           <span class="muted">alerts</span>
         </header>
         <HBarChart :rows="severityRows" capitalize />
@@ -308,7 +375,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 
       <section class="panel">
         <header class="panel__head">
-          <h2>Time to decide</h2>
+          <h2>Time to Decide</h2>
           <span class="muted">median, by severity</span>
         </header>
         <HBarChart :rows="ttdRows" capitalize empty-text="No reviewed alerts in this range." />
@@ -316,7 +383,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 
       <section class="panel">
         <header class="panel__head">
-          <h2>Most frequent alerts</h2>
+          <h2>Most Frequent Alerts</h2>
           <span class="muted">top 6</span>
         </header>
         <HBarChart :rows="topAlerts" empty-text="No alerts in this range." />
@@ -327,6 +394,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 </template>
 
 <style scoped>
+.dashboard-table-filter { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .dash {
   display: flex;
   flex-direction: column;
@@ -424,6 +492,7 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 }
 .panel__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 8px;
   margin-bottom: 12px;
@@ -440,7 +509,6 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
 .table th {
   text-align: left;
   font-size: 0.7rem;
-  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
   font-weight: 600;
@@ -451,8 +519,11 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
   padding: 7px 6px;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
+.alert-row { position: relative; }
+.alert-row:has(a):hover { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .alert-title {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .table tr:last-child td {
   border-bottom: none;
@@ -471,9 +542,9 @@ const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%
   }
 }
 @media (max-width: 460px) {
-  .tiles {
-    grid-template-columns: 1fr;
-  }
+  .tiles { grid-template-columns: 1fr; }
+  .table { min-width: 410px; }
+  .panel { padding: 12px; }
 }
 .averages {
   display: flex;

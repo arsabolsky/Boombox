@@ -8,8 +8,7 @@ import {
   getRemediation,
   setAutoApprove,
   setDiscordNotifications,
-  listEndpoints,
-  listRemediations,
+  loadInventory,
   saveRemediationScript,
   state as apiState,
 } from './api'
@@ -24,11 +23,12 @@ export const store = reactive({
   loading: true,
   busy: false,
   error: null as string | null,
-  usingMock: false,
+  usingMock: apiState.usingMock,
   /** Saved as reviewed_by on every review. There's no login, so it's always the same. */
   reviewer: 'dashboard',
-  /** When on, fixes the LLM judge approves are approved without a person (server setting). */
-  autoApprove: false,
+  // Null means the server setting has not been loaded.
+  autoApprove: null as boolean | null,
+  autoApproveSaving: false,
   discordEnabled: null as boolean | null,
   discordConfigured: false,
   discordSaving: false,
@@ -37,20 +37,19 @@ export const store = reactive({
 })
 
 export async function load() {
-  if (store.discordSaving) return
+  if (store.discordSaving || store.autoApproveSaving) return
   store.loading = true
   store.error = null
-  const settingsRequest = refreshSettings()
   try {
-    const [items, endpoints] = await Promise.all([listRemediations(), listEndpoints()])
+    const { items, endpoints } = await loadInventory()
     store.items = items
     store.endpoints = endpoints
     store.usingMock = apiState.usingMock
     store.lastLoaded = new Date()
+    await refreshSettings()
   } catch (e) {
     store.error = e instanceof Error ? e.message : String(e)
   } finally {
-    await settingsRequest
     store.loading = false
   }
 }
@@ -64,12 +63,13 @@ async function refreshSettings() {
     store.discordEnabled = settings.discord_notifications_enabled
     store.discordConfigured = settings.discord_webhook_configured
   } catch (e) {
-    store.settingsError = `Could not load notification settings: ${e instanceof Error ? e.message : String(e)}`
+    store.autoApprove = null
+    store.settingsError = `Could not load dashboard settings: ${e instanceof Error ? e.message : String(e)}`
   }
 }
 
 export async function changeDiscordNotifications() {
-  if (store.loading || store.discordSaving || store.discordEnabled === null || !store.discordConfigured) return
+  if (store.loading || store.discordSaving || store.autoApproveSaving || store.discordEnabled === null || !store.discordConfigured) return
   store.discordSaving = true
   store.settingsError = null
   try {
@@ -107,6 +107,7 @@ async function review(id: number, action: 'approve' | 'deny') {
         ? await approveRemediation(id, store.reviewer)
         : await denyRemediation(id, store.reviewer)
     applyReview(res, action === 'approve' ? 'approved' : 'denied')
+    if (apiState.usingMock) await load()
   } catch (e) {
     store.error = e instanceof Error ? e.message : String(e)
   } finally {
@@ -144,8 +145,8 @@ export async function saveScript(id: number, script: string): Promise<boolean> {
 
 /**
  * Re-read one fix from the server and update it everywhere, e.g. when it's opened, so
- * its panel shows the current status (an approved fix becomes "executed" once its
- * client picks it up). Quietly does nothing with demo data or if the request fails.
+ * its panel shows the latest review decision and reported execution state.
+ * Quietly does nothing with demo data or if the request fails.
  */
 export async function refreshRemediation(id: number) {
   if (store.usingMock) return
@@ -170,11 +171,17 @@ export async function addRemediation(body: Omit<NewRemediation, 'created_by'>): 
 
 /** Turn auto-approve on or off on the server. */
 export async function changeAutoApprove(on: boolean) {
-  store.error = null
+  if (store.loading || store.autoApproveSaving || store.discordSaving || store.autoApprove === null) return
+  store.autoApproveSaving = true
+  store.settingsError = null
   try {
     store.autoApprove = await setAutoApprove(on)
   } catch (e) {
-    store.error = e instanceof Error ? e.message : String(e)
+    await refreshSettings()
+    const message = e instanceof Error ? e.message : String(e)
+    store.settingsError = `Could not save AI auto-approval: ${message}`
+  } finally {
+    store.autoApproveSaving = false
   }
 }
 

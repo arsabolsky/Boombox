@@ -13,7 +13,7 @@ export type Health = 'at_risk' | 'offline' | 'degraded' | 'healthy' | 'disabled'
 export const HEALTH_ORDER: Health[] = ['at_risk', 'offline', 'degraded', 'healthy', 'disabled']
 
 export const HEALTH_LABEL: Record<Health, string> = {
-  at_risk: 'At risk',
+  at_risk: 'At Risk',
   offline: 'Offline',
   degraded: 'Degraded',
   healthy: 'Healthy',
@@ -41,13 +41,13 @@ export function assess(e: Endpoint, now = Date.now()): HealthResult {
   }
 
   const severe = e.pending_critical + e.pending_high
-  if (e.pending_critical) found.push({ health: 'at_risk', reason: `${plural(e.pending_critical, 'critical alert')} unresolved` })
-  if (e.pending_high) found.push({ health: 'at_risk', reason: `${plural(e.pending_high, 'high alert')} unresolved` })
+  if (e.pending_critical) found.push({ health: 'at_risk', reason: `${plural(e.pending_critical, 'critical alert')} awaiting review` })
+  if (e.pending_high) found.push({ health: 'at_risk', reason: `${plural(e.pending_high, 'high alert')} awaiting review` })
   const minor = e.pending_medium + e.pending_low
-  if (minor && !severe) found.push({ health: 'degraded', reason: `${plural(minor, 'lower-severity alert')} unresolved` })
+  if (minor && !severe) found.push({ health: 'degraded', reason: `${plural(minor, 'lower-severity alert')} awaiting review` })
   else if (minor) found.push({ health: 'at_risk', reason: `+${plural(minor, 'lower-severity alert')}` })
 
-  if (found.length === 0) return { health: 'healthy', reasons: ['Reporting normally, no open alerts'] }
+  if (found.length === 0) return { health: 'healthy', reasons: ['Reporting normally, no alerts awaiting review'] }
   const health = HEALTH_ORDER.find((h) => found.some((f) => f.health === h))!
   return { health, reasons: found.map((f) => f.reason) }
 }

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 const props = defineProps<{ status: string }>()
 const LABELS: Record<string, string> = {
-  pending_review: 'Pending review',
+  pending_review: 'Pending Review',
   approved: 'Approved',
   denied: 'Denied',
-  executed: 'Executed',
+  executed: 'Legacy Delivery',
 }
 const label = () => LABELS[props.status] ?? props.status
 </script>
@@ -33,11 +33,11 @@ const label = () => LABELS[props.status] ?? props.status
   background: color-mix(in srgb, var(--status-approved) 12%, transparent);
   border-color: color-mix(in srgb, var(--status-approved) 35%, transparent);
 }
-/* Approved and already run by the client: the approved colour, filled in. */
+/* Older clients have a recorded handoff and no reported outcome. */
 .status--executed {
-  color: var(--status-approved);
-  background: color-mix(in srgb, var(--status-approved) 28%, transparent);
-  border-color: var(--status-approved);
+  color: var(--muted);
+  background: var(--code-bg);
+  border-color: var(--border);
 }
 .status--denied {
   color: var(--status-denied);

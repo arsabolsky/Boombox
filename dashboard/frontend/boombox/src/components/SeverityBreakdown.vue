@@ -22,7 +22,7 @@ function count(s: Severity): number {
 
 <template>
   <div class="panel">
-    <h2 class="panel__title">Alerts by severity</h2>
+    <h2 class="panel__title">Alerts by Severity</h2>
     <div class="bars">
       <div v-for="row in rows" :key="row.severity" class="bar-row">
         <span class="bar-label" :class="`c--${row.severity}`">{{ row.severity }}</span>

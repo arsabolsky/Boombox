@@ -16,5 +16,5 @@ export function fullTime(iso: string | null): string {
   if (!iso) return '—'
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return '—'
-  return d.toLocaleString()
+  return d.toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 }
