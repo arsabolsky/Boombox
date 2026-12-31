@@ -12,14 +12,19 @@ Who the client is comes from auth.py (the X-Client-Id header).
 These endpoints only ever return that client's own data.
 """
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 
 from ai import keys_missing
 from auth import current_client
 from ingest.queries import add_default_queries, queries_for
 from remediation.save import write_and_save_fix
 from schemas import Client, Decision, Query, RegisterRequest, RegisterResponse, Results
-from storage.database import insert_client, record_client_activity
+from storage.database import (
+    insert_client,
+    record_client_activity,
+    save_query_report,
+    set_query_report_triage_status,
+)
 from triage.decision import decide
 
 router = APIRouter(prefix="/api/v1", tags=["client"])
@@ -50,25 +55,41 @@ def poll_queries(client: Client = Depends(current_client)):
     return queries_for(client)
 
 
+async def query_report_body(request: Request) -> bytes:
+    """Get the original body FastAPI buffered for validation."""
+    return await request.body()
+
+
 @router.post("/results", response_model=Decision)
-def results(body: Results, background: BackgroundTasks, client: Client = Depends(current_client)):
+def results(
+    body: Results,
+    background: BackgroundTasks,
+    client: Client = Depends(current_client),
+    payload: bytes = Depends(query_report_body),
+):
     """Called by the client with the rows from the queries it ran.
 
-    Answers right away with the decision. If anything looked bad, the fix script is
-    written in the background (it can take a minute or two) and saved for a person
-    to review on the dashboard. The client doesn't need to wait for it.
+    Saves the full report before triage and returns the triage decision.
+    If a finding needs a fix script, the server prepares it in the background.
     """
+    report_id = save_query_report(client.client_id, payload)
     missing = keys_missing()
     if missing:
+        set_query_report_triage_status(report_id, "unavailable")
         raise HTTPException(
             status_code=503,
-            detail="Your request was valid, but this server has no AI keys "
-            f"({' and '.join(missing)}), so it can't check results.",
+            detail="Query report saved. Triage is unavailable because the server is missing "
+            f"AI configuration ({' and '.join(missing)}).",
         )
 
-    record_client_activity(client.client_id)
     ok_results = [r for r in body.results if r.error is None]
-    decision = decide(client, ok_results)
+    try:
+        decision = decide(client, ok_results)
+    except Exception:
+        set_query_report_triage_status(report_id, "failed")
+        raise
+
+    set_query_report_triage_status(report_id, "completed")
     if decision.verdict != "benign":
         background.add_task(write_and_save_fix, client, decision, ok_results)
     return decision

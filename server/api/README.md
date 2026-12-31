@@ -29,7 +29,7 @@ example bodies. Run **1 Client → Register** first: it saves the client_id for 
 | `usage.py` | Simple AI cost tracking: one row per AI call in `~/.boombox/ai-costs.db` (SQLite), with prices per model. |
 | `remediation/save.py` | Saves fix scripts, asks the judge, auto-approves if that's on, and hands out approved ones. |
 | `remediation/discord.py` | Posts a formatted Discord embed for each newly saved alert when `DISCORD_WEBHOOK_URL` is configured; severity controls its color and icon. |
-| `remediation/routes.py` | Poll for approved fix scripts. |
+| `remediation/routes.py` | Deliver approved fix scripts and accept their execution results. |
 | `dashboard/routes.py` | The dashboard's endpoints: clients (disable/enable), fix script review, each client's queries. |
 | `analysis/checks.py` | Checks each fix script before saving it: bash (bash -n, ShellCheck, read-only variables) and PowerShell (built-in variables, common mistakes). |
 | `storage/database.py` | All the SQL (Aidan). |
@@ -72,7 +72,7 @@ poll (see **AI cost** below). Both need the `X-Client-Id` header.
 | Endpoint | Gives you | Then |
 |---|---|---|
 | `GET /api/v1/poll/queries` | osquery queries to run | run each one and `POST /api/v1/results` with the rows |
-| `GET /api/v1/poll/remediations` | approved fix scripts | run each one |
+| `GET /api/v1/poll/remediations` | approved fix scripts | run each one and `POST /api/v1/remediations/{remediation_id}/result` with its execution result |
 
 ### Queries
 
@@ -118,7 +118,7 @@ approves it).
 
 ### Remediations
 
-**`GET /api/v1/poll/remediations`** returns the fix scripts a person approved:
+**`GET /api/v1/poll/remediations`** returns the approved fix scripts assigned to the client:
 
 ```json
 [
@@ -132,9 +132,54 @@ so save each one to a file and run the file:
 - Linux: `bash /tmp/boombox-<id>.sh`
 - Windows: `powershell -ExecutionPolicy Bypass -File C:\Windows\Temp\boombox-<id>.ps1`
 
-**Each script is sent once.** As soon as `/poll/remediations` hands it to you, the server
-marks it executed, so save it and run it right away. If your client crashes before running it, the
-script is not sent again.
+**Each nonempty approved script is offered once.** Polling sets `execution_status` to `delivered` and records
+`delivered_at` as the server hands out the script. If the client crashes before running it
+or reporting the result, the script remains `delivered`. An approved remediation with a
+missing or empty stored script is delivered with `"script": ""`.
+
+After the script exits, send `POST /api/v1/remediations/{remediation_id}/result` with the
+`X-Client-Id` header and the remediation `id` from the poll in the URL. Send a JSON body
+with `status` (`succeeded` or `failed`), `exit_code` (a signed 32-bit integer), and strings
+`stdout` and `stderr`. Use an empty string for an empty stream. The server preserves
+newlines and NUL characters in the output.
+
+The endpoint returns HTTP 200 with the stored result:
+
+```json
+{
+  "id": 2,
+  "execution_status": "succeeded",
+  "exit_code": 0,
+  "stdout": "hello\n",
+  "stderr": "",
+  "reported_at": "2026-12-29T15:30:00Z"
+}
+```
+
+An identical retry returns the same result and `reported_at`. An undelivered script or a
+different result after the first report gets HTTP 409. A missing script or a script assigned
+to another client gets HTTP 404.
+
+### Shell client demo
+
+Use Bash, curl, and jq with an existing registered test client. Approve a remediation for
+that client before running the demo. Use a dedicated test client with only the target
+remediation awaiting delivery and no endpoint polling with the same client ID. The poll
+marks every approved, undelivered remediation for the client as delivered.
+
+From the repository root, set `BASE_URL` to the API origin and replace the example
+`CLIENT_ID` and `REMEDIATION_ID` with your test client's ID and its approved remediation ID.
+
+```bash
+BASE_URL=http://localhost:8080 \
+CLIENT_ID=00000000-0000-0000-0000-000000000000 \
+REMEDIATION_ID=2 \
+bash server/api/demo/remediation-result-feedback.sh
+```
+
+The demo polls for the remediation, records a simulated success with exit code 0 and
+sample output, and prints the remediation ID, execution status, exit code, stdout, stderr,
+and report time as JSON. Use a fresh approved remediation for each run.
 
 ### Trying it by hand
 
@@ -153,12 +198,33 @@ curl -s localhost:8080/api/v1/poll/queries -H "X-Client-Id: <client_id>"
 curl -s -X POST localhost:8080/api/v1/results -H "X-Client-Id: <client_id>" \
   -H 'Content-Type: application/json' -d @results.json
 
-# 4. Approve the fix on the dashboard (http://localhost), then poll for it (sent once)
+# 4. Approve the fix on the dashboard (http://localhost), then poll to deliver it
 curl -s localhost:8080/api/v1/poll/remediations -H "X-Client-Id: <client_id>"
+
+# 5. Run the script and report what it returned. Replace 2 with the ID from the poll.
+curl -s -X POST localhost:8080/api/v1/remediations/2/result \
+  -H "X-Client-Id: <client_id>" -H 'Content-Type: application/json' \
+  -d '{"status":"succeeded","exit_code":0,"stdout":"hello\n","stderr":""}'
+
+# 6. Read the stored execution result on the dashboard API using the same ID
+curl -s localhost:8080/api/v1/remediations/2
 ```
 
-`POST /api/v1/results` needs the AI keys on the server. Without them it answers 503, which
-still tells you your request was in the right format (a wrong format gets a 422).
+### Query report history
+
+The server saves the original JSON body of each valid, authenticated
+`POST /api/v1/results` in PostgreSQL before running triage. Each row in
+`query_reports` has the client ID, server receive time, full payload (including
+query errors), and triage status. The payload is stored as bytes so the original
+JSON is available for future views and investigations.
+
+The API still returns the triage decision on success and HTTP 503 if the AI
+keys are missing. A saved report can have triage status `pending` (analysis
+hasn't finished), `unavailable` (AI keys are missing), `failed` (triage raised
+an error), or `completed` (triage returned a decision). Status tracks triage
+only. Each submission gets its own row, including retries. Results identify
+queries by name, so the report cannot reliably identify the SQL revision run
+if a query was edited while the client was working.
 
 For an environment default, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. If
 the stack is already running, use `docker compose up -d api` from the repo root to apply
@@ -216,7 +282,7 @@ examples, is on http://localhost:8080/docs under **dashboard**.
 | GET | `/api/v1/remediations/{id}` | | One fix script (the dashboard re-reads a fix when it's opened) |
 | POST | `/api/v1/remediations` | `{client_id, title, severity, proposed_script, summary?, created_by?}` | A fix written by hand on the Clients page; saves a `manual` event for it |
 | PUT | `/api/v1/remediations/{id}/script` | `{proposed_script}` | Only while `pending_review` (409 after) |
-| POST | `/api/v1/remediations/{id}/approve` | `{reviewed_by}` | Only while `pending_review` (409 after) |
+| POST | `/api/v1/remediations/{id}/approve` | `{reviewed_by}` | Requires a nonempty script awaiting review (409 otherwise) |
 | POST | `/api/v1/remediations/{id}/deny` | `{reviewed_by}` | Only while `pending_review` (409 after) |
 | GET | `/api/v1/default-queries?os=linux` | | The catalog of ready-made queries for `linux` or `windows` |
 | GET | `/api/v1/clients/{client_id}/queries` | | Every query the client has; `?enabled_only=true` for just the ones turned on |
@@ -224,9 +290,23 @@ examples, is on http://localhost:8080/docs under **dashboard**.
 | PUT | `/api/v1/client-queries/{id}` | `{query_configuration, enabled, query_name?}` | Its `version` goes up by 1; `query_name` renames it (409 if taken) |
 | DELETE | `/api/v1/client-queries/{id}` | | Takes the query away from the client |
 
-A fix's `status` goes `pending_review` → `approved` or `denied`, and `approved` → `executed`
-when its client picks it up. Errors look like `{"detail": "..."}`; a request in the wrong
-format gets FastAPI's usual 422 with a list of what's wrong.
+A fix's review `status` goes from `pending_review` to `approved` or `denied`.
+The remediation list and detail responses include `execution_status`, `delivered_at`,
+`reported_at`, `exit_code`, `stdout`, and `stderr`. These fields start as `null`.
+Polling sets `execution_status` to `delivered` and fills in `delivered_at`. Reporting
+the result sets `execution_status` to `succeeded` or `failed` and fills in the report
+time, exit code, and output. The review status stays `approved` through delivery and
+reporting.
+
+Legacy records with `status: "executed"` may still have `execution_status: null` because
+earlier versions did not collect client results. Use the `executed` status to distinguish
+those records from an approved script awaiting delivery.
+
+The remediation list and detail endpoints require no caller authentication. Anyone who
+can reach port 8080 can read full stdout and stderr for all clients.
+
+Errors look like `{"detail": "..."}`. A request in the wrong format gets FastAPI's usual
+422 with a list of what's wrong.
 
 ## LLM judge and auto-approve
 
@@ -321,7 +401,8 @@ To check it works: from this folder, `uv run python ai.py` (asks Copilot what 2+
 ## Good to know
 
 - **The client_id is the only "login".** This is a proof of concept. The dashboard
-  endpoints don't check who is calling at all, so keep port 8080 off the internet.
+  endpoints don't check who is calling at all, so keep port 8080 off the public internet
+  until operator authentication is added.
 - **One fix per attack.** Clients send the same results on every poll, and one attack shows
   up as several rows (a process, its children, its connection). Processes are grouped by
   family (following parent processes up), so while an attack has a fix waiting for review
