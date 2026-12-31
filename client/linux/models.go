@@ -28,8 +28,10 @@ type Results struct {
 
 // CommandResult reports the exit status and output from a remediation command.
 type CommandResult struct {
+	Status   string `json:"status"`
 	ExitCode int    `json:"exit_code"`
-	Output   string `json:"output"`
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr"`
 }
 
 // Queries lists osquery tasks returned by the server.

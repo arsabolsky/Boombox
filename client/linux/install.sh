@@ -37,7 +37,6 @@ echo "API_HOST=$server_address" > /etc/boombox/boombox-client.env
 echo "QUERIES_PATH=/api/v1/poll/queries" >> /etc/boombox/boombox-client.env
 echo "QRESULTS_PATH=/api/v1/results" >> /etc/boombox/boombox-client.env
 echo "REMEDIATIONS_PATH=/api/v1/poll/remediations" >> /etc/boombox/boombox-client.env
-echo "RRESULTS_PATH=/api/v1/commands/results" >> /etc/boombox/boombox-client.env
 echo "REGISTER_PATH=/api/v1/clients" >> /etc/boombox/boombox-client.env
 echo "CLIENT_OS=linux" >> /etc/boombox/boombox-client.env
 ( . /etc/os-release && echo "OS_VERSION=$PRETTY_NAME" ) >> /etc/boombox/boombox-client.env

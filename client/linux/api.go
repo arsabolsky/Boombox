@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 )
 
 // sendRegisterRequest registers the host and returns its client identifier.
@@ -86,8 +87,8 @@ func sendQueryResults(client *http.Client, server string, results []QueryResult)
 }
 
 // sendCommandResults submits remediation command output to the API.
-func sendCommandResults(client *http.Client, server string, result CommandResult) {
-	resultsPath := server + os.Getenv("RRESULTS_PATH")
+func sendCommandResults(client *http.Client, server string, remediationID int, result CommandResult) {
+	resultsPath := fmt.Sprintf("%s/api/v1/remediations/%d/result", strings.TrimRight(server, "/"), remediationID)
 	out, err := json.Marshal(result)
 	if err != nil {
 		fmt.Println("WARNING: Error parsing command result:", err)

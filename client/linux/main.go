@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"log"
@@ -69,26 +70,22 @@ func main() {
 			// Execute the command
 			fmt.Println("INFO: Executing remediation:", remediation.Script)
 			cmd := exec.Command("/bin/bash", "-c", remediation.Script)
-			output, err := cmd.Output()
-			var result CommandResult
-			if err != nil {
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout = &stdout
+			cmd.Stderr = &stderr
+
+			result := CommandResult{Status: "succeeded"}
+			if err := cmd.Run(); err != nil {
 				fmt.Printf("WARNING: Command %d failed: %s\n", index, err)
-				var exitCode int
+				result.Status = "failed"
+				result.ExitCode = -1
 				if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
-					exitCode = exitErr.ExitCode()
-				}
-				result = CommandResult{
-					ExitCode: exitCode,
-					Output:   string(output),
-				}
-			} else {
-				result = CommandResult{
-					ExitCode: 0,
-					Output:   string(output),
+					result.ExitCode = exitErr.ExitCode()
 				}
 			}
-
-			sendCommandResults(client, server, result)
+			result.Stdout = stdout.String()
+			result.Stderr = stderr.String()
+			sendCommandResults(client, server, remediation.ID, result)
 		}
 	}
 }
