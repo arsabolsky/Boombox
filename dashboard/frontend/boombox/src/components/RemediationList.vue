@@ -1,57 +1,83 @@
 <script setup lang="ts">
+import SortButton from './SortButton.vue'
+import { matchesSearch, sortTime, useTableSort } from '../tableSort'
+import { computed, ref } from 'vue'
+import { SEVERITY_RANK } from '../store'
 import type { Remediation } from '../types'
 import { timeAgo } from '../time'
 import SeverityBadge from './SeverityBadge.vue'
-import StatusBadge from './StatusBadge.vue'
+import SelectionRow from './SelectionRow.vue'
 
-defineProps<{
+const props = defineProps<{
   items: Remediation[]
   selectedId: number | null
+  controls: string
 }>()
 
-defineEmits<{ (e: 'select', item: Remediation): void }>()
+defineEmits<{ (e: 'select', item: Remediation, event: MouseEvent): void }>()
 
-/** Short form of a client UUID for when no hostname is known. */
-function shortId(id: string | null): string {
-  return id ? id.slice(0, 8) : '—'
+const search = ref('')
+const severity = ref('')
+const severityLevels = ['Critical', 'High', 'Medium', 'Low']
+const columns = [
+  { key: 'severity', label: 'Severity' },
+  { key: 'title', label: 'Alert' },
+  { key: 'device', label: 'Device' },
+  { key: 'created_at', label: 'Detected' },
+] as const
+const reviewSort = useTableSort<(typeof columns)[number]['key']>('severity')
+
+function deviceName(item: Remediation) {
+  return item.hostname ?? item.client_id?.slice(0, 8) ?? '—'
 }
+
+const rows = computed(() => reviewSort.sort(
+  props.items.filter((item) =>
+    (!severity.value || item.severity === severity.value) &&
+    matchesSearch(search.value, item.title, item.summary, deviceName(item), item.id),
+  ),
+  (item, column) => {
+    if (column === 'severity') return SEVERITY_RANK[item.severity]
+    if (column === 'device') return deviceName(item)
+    if (column === 'created_at') return sortTime(item.created_at)
+    return item.title
+  },
+))
 </script>
 
 <template>
   <div class="list">
-    <div class="list__head">
-      <span>Severity</span>
-      <span>Alert</span>
-      <span class="col-client">Client</span>
-      <span class="col-event">Event</span>
-      <span class="col-time">Age</span>
-      <span class="col-status">Status</span>
+    <div class="list__filters">
+      <input v-model="search" class="table-search" type="search" placeholder="Search alert, device, or ID…" aria-label="Search Alerts Awaiting Review" />
+      <select v-model="severity" class="table-search" aria-label="Review Alert Severity">
+        <option value="">All Severities</option>
+        <option v-for="level in severityLevels" :key="level" :value="level.toLowerCase()">{{ level }}</option>
+      </select>
     </div>
+    <div class="list__head">
+          <SortButton v-for="column in columns" :key="column.key" :label="column.label"
+            :direction="reviewSort.directionFor(column.key)" @sort="reviewSort.change(column.key, column.key === 'created_at' ? 'descending' : 'ascending')" />
+        </div>
 
-    <p v-if="items.length === 0" class="empty">No alerts match this filter.</p>
+    <p v-if="rows.length === 0" class="empty">No alerts match these filters.</p>
 
-    <button
-      v-for="item in items"
+    <SelectionRow
+      v-for="item in rows"
       :key="item.id"
       class="row"
-      :class="{ 'row--active': item.id === selectedId }"
-      @click="$emit('select', item)"
+      :selected="item.id === selectedId"
+      :controls="controls"
+      @select="$emit('select', item, $event)"
     >
       <span><SeverityBadge :severity="item.severity" /></span>
       <span class="title">
         <span class="title__text">{{ item.title }}</span>
-        <span class="title__sub">{{ item.summary }}</span>
       </span>
       <span class="col-client">
-        <span v-if="item.hostname || item.client_id" class="client" :title="item.client_id ?? ''">
-          {{ item.hostname ?? shortId(item.client_id) }}
-        </span>
-        <span v-else class="muted">—</span>
+        <span class="client">{{ deviceName(item) }}</span>
       </span>
-      <span class="col-event mono">#{{ item.event_id }}</span>
       <span class="col-time muted">{{ timeAgo(item.created_at) }}</span>
-      <span class="col-status"><StatusBadge :status="item.status" /></span>
-    </button>
+    </SelectionRow>
   </div>
 </template>
 
@@ -62,10 +88,11 @@ function shortId(id: string | null): string {
   border-radius: 12px;
   overflow: hidden;
 }
+.list__filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 18px; }
 .list__head,
 .row {
   display: grid;
-  grid-template-columns: 110px 1fr 130px 70px 80px 120px;
+  grid-template-columns: 5.75rem minmax(0, 1fr) minmax(100px, .52fr) 62px;
   gap: 12px;
   align-items: center;
   padding: 12px 18px;
@@ -73,31 +100,10 @@ function shortId(id: string | null): string {
 }
 .list__head {
   font-size: 0.72rem;
-  text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--muted);
   border-bottom: 1px solid var(--border);
   background: color-mix(in srgb, var(--border) 25%, transparent);
-}
-.row {
-  width: 100%;
-  background: transparent;
-  border: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  color: var(--text);
-  cursor: pointer;
-  font: inherit;
-  transition: background 0.12s ease;
-}
-.row:last-child {
-  border-bottom: none;
-}
-.row:hover {
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-.row--active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 .title {
   display: flex;
@@ -108,18 +114,7 @@ function shortId(id: string | null): string {
 .title__text {
   font-weight: 600;
   font-size: 0.9rem;
-}
-.title__sub {
-  font-size: 0.78rem;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.mono {
-  font-family: var(--mono);
-  font-size: 0.82rem;
-  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 .col-client {
   min-width: 0;
@@ -143,38 +138,21 @@ function shortId(id: string | null): string {
 }
 @media (max-width: 720px) {
   .list__head {
-    display: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
   }
   .row {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
-      'sev status'
+      'sev age'
       'title title'
-      'client event';
+      'device device';
     row-gap: 6px;
   }
-  .row > :nth-child(1) {
-    grid-area: sev;
-  }
-  .title {
-    grid-area: title;
-  }
-  .col-client {
-    grid-area: client;
-  }
-  .col-event {
-    grid-area: event;
-    justify-self: end;
-  }
-  .col-time {
-    display: none;
-  }
-  .col-status {
-    grid-area: status;
-    justify-self: end;
-  }
-  .title__sub {
-    white-space: normal;
-  }
+  .row > :first-child { grid-area: sev; }
+  .title { grid-area: title; }
+  .col-client { grid-area: device; }
+  .col-time { grid-area: age; justify-self: end; }
 }
 </style>

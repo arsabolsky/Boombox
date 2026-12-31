@@ -1,5 +1,6 @@
 export type Severity = 'critical' | 'high' | 'medium' | 'low'
 export type Status = 'pending_review' | 'approved' | 'denied' | 'executed'
+export type ExecutionStatus = 'delivered' | 'succeeded' | 'failed'
 
 export interface Remediation {
   id: number
@@ -18,6 +19,13 @@ export interface Remediation {
   /** The LLM judge's verdict on an AI-written fix (missing on hand-written ones). */
   judge_decision?: 'approve' | 'needs_review' | null
   judge_reason?: string | null
+  /** Optional for servers that predate execution feedback. */
+  execution_status?: ExecutionStatus | null
+  delivered_at?: string | null
+  reported_at?: string | null
+  exit_code?: number | null
+  stdout?: string | null
+  stderr?: string | null
 }
 
 /** A monitored client host, with counts used to judge its health. */

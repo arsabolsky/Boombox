@@ -8,23 +8,26 @@ import ClientsView from './views/ClientsView.vue'
 import DiscordNotifications from './components/DiscordNotifications.vue'
 import { assess } from './health'
 
-type Page = 'review' | 'backlog' | 'dashboard' | 'clients'
+type Page = 'review' | 'backlog' | 'dashboard' | 'clients' | 'settings'
 
 const PAGES: { key: Page; label: string }[] = [
   { key: 'review', label: 'Review' },
-  { key: 'backlog', label: 'Backlog' },
+  { key: 'backlog', label: 'Fix History' },
   { key: 'dashboard', label: 'Dashboard' },
-  { key: 'clients', label: 'Clients' },
+  { key: 'clients', label: 'Devices' },
+  { key: 'settings', label: 'Platform Settings' },
 ]
 
 // Tiny hash router (#/review, #/backlog, #/dashboard, #/clients) so pages are linkable
 // and the back button works, without pulling in vue-router.
-function fromHash(): Page {
-  const h = window.location.hash.replace(/^#\/?/, '')
-  return PAGES.some((p) => p.key === h) ? (h as Page) : 'review'
-}
-const page = ref<Page>(fromHash())
-const onHash = () => (page.value = fromHash())
+const hash = ref(window.location.hash)
+const page = computed<Page>(() => {
+  const h = hash.value.replace(/^#\/?/, '').split('?')[0]
+  if (h === 'evidence') return 'clients' // Older links open device activity.
+  return PAGES.find((item) => item.key === h)?.key ?? 'review'
+})
+const params = computed(() => new URLSearchParams(hash.value.split('?')[1]))
+const onHash = () => { hash.value = window.location.hash }
 
 onMounted(() => {
   window.addEventListener('hashchange', onHash)
@@ -44,7 +47,8 @@ const SUBTITLES: Record<Page, string> = {
   review: 'Approve or deny proposed fixes for recent alerts',
   backlog: 'Every fix that has been approved or denied',
   dashboard: 'System activity and review metrics',
-  clients: 'Health of every monitored client',
+  clients: 'Device inventory and activity',
+  settings: 'Settings that apply across Boombox',
 }
 </script>
 
@@ -73,20 +77,18 @@ const SUBTITLES: Record<Page, string> = {
           <span
             v-if="p.key === 'clients' && unhealthyCount"
             class="nav__badge nav__badge--bad"
-            :title="`${unhealthyCount} clients need attention`"
+            :title="`${unhealthyCount} devices need attention`"
           >{{ unhealthyCount }}</span>
         </a>
       </nav>
 
       <div class="topbar__right">
-        <DiscordNotifications />
-        <button class="refresh" :disabled="store.loading || store.discordSaving" title="Refresh" @click="load">⟳</button>
+        <button class="refresh" :disabled="store.loading || store.discordSaving || store.autoApproveSaving" title="Refresh" @click="load">⟳</button>
       </div>
     </header>
 
     <div v-if="store.usingMock" class="banner banner--info">
-      Showing demo data — the Boombox API isn't reachable at
-      <code>/api/v1</code>. Approve/deny are simulated locally.
+      <strong>Demo Mode</strong> · Fictional data. Changes stay in this tab.
     </div>
     <div v-if="store.error" class="banner banner--error">{{ store.error }}</div>
     <div v-if="store.settingsError" class="banner banner--error" role="alert">{{ store.settingsError }}</div>
@@ -95,12 +97,24 @@ const SUBTITLES: Record<Page, string> = {
       <ReviewView v-if="page === 'review'" />
       <BacklogView v-else-if="page === 'backlog'" />
       <DashboardView v-else-if="page === 'dashboard'" />
-      <ClientsView v-else />
+      <section v-else-if="page === 'settings'" class="platform-settings" aria-labelledby="platform-settings-title">
+        <h2 id="platform-settings-title">Platform Settings</h2>
+        <DiscordNotifications />
+      </section>
+      <ClientsView v-else :device-host="params.get('device')" :linked-fix="Number(params.get('fix')) || null" />
     </main>
   </div>
 </template>
 
 <style scoped>
+.platform-settings {
+  max-width: 640px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.platform-settings h2 { margin: 0 0 14px; font-size: 1.1rem; }
 .app {
   max-width: 1320px;
   margin: 0 auto;
@@ -141,6 +155,7 @@ const SUBTITLES: Record<Page, string> = {
 }
 .nav {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -222,8 +237,11 @@ const SUBTITLES: Record<Page, string> = {
   color: var(--status-denied);
 }
 @media (max-width: 720px) {
-  .topbar__right {
-    margin-left: 0;
-  }
+  .app { padding: 12px; }
+  .nav { max-width: 100%; }
+  .nav__link { padding: 7px 10px; }
+  .brand { min-width: 0; }
+  .brand__mark { flex: none; }
+  .topbar__right { margin-left: 0; }
 }
 </style>

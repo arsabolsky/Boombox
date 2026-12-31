@@ -226,13 +226,15 @@ only. Each submission gets its own row, including retries. Results identify
 queries by name, so the report cannot reliably identify the SQL revision run
 if a query was edited while the client was working.
 
-To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. The
-API posts a notification after saving each newly generated remediation; a missing or
-unavailable webhook does not interrupt alert processing.
+To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. If
+the stack is already running, use `docker compose up -d api` from the repo root to apply
+the new configuration. The API posts a notification after saving each newly generated
+remediation. Alert processing continues if the webhook is unavailable.
 
-The top bar's **Discord notifications** switch controls sending for all hosts. It defaults
-to on and is saved in PostgreSQL, so switching it off survives dashboard refreshes and API
-restarts. With no webhook configured, the switch displays **Not configured** and is disabled.
+In **Platform Settings**, the **Discord Notifications** switch controls sending for all
+devices. It defaults to on and is saved in PostgreSQL, so switching it off survives dashboard
+refreshes and API restarts. With no webhook configured, the switch displays **Not Configured**
+and is disabled.
 Settings that cannot be read or saved show an error instead of assuming notifications are on.
 
 ## For the dashboard

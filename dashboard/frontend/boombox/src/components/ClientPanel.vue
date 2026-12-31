@@ -18,11 +18,10 @@ import {
   updateClientQuery,
 } from '../api'
 import { addRemediation, load, store } from '../store'
-import { fullTime, timeAgo } from '../time'
+import { fullTime } from '../time'
 
 const props = defineProps<{ client: Endpoint | null }>()
 const panel = ref<HTMLElement | null>(null)
-const emit = defineEmits<{ (e: 'close'): void }>()
 
 const TYPE_LABEL: Record<string, string> = { linux: 'Linux', windows: 'Windows' }
 const isWindows = computed(() => props.client?.os_type === 'windows')
@@ -240,26 +239,14 @@ watch(
 </script>
 
 <template>
-  <aside ref="panel" class="detail">
+  <section aria-label="Client Settings" ref="panel" class="detail">
     <template v-if="client">
       <!-- The client -->
       <header>
-        <div class="head-top">
-          <span class="type" :class="`type--${client.os_type}`">{{ TYPE_LABEL[client.os_type ?? ''] ?? 'Unknown type' }}</span>
-          <span v-if="client.status === 'disabled'" class="tag tag--off">Disabled</span>
-          <button class="icon-btn" title="Close" @click="emit('close')">✕</button>
-        </div>
-        <h2 class="title mono">{{ client.hostname }}</h2>
-        <div class="meta">
-          <span>{{ client.os_version || 'Unknown version' }}</span>
-          <span>·</span>
-          <span :title="fullTime(client.last_seen)">last seen {{ client.last_seen ? timeAgo(client.last_seen) : 'never' }}</span>
-        </div>
-        <div class="client-id mono">{{ client.client_id }}</div>
-
+        <h3 class="title">Client Settings</h3>
         <div class="client-actions">
-          <button class="btn btn--ghost" :disabled="clientBusy || store.usingMock" @click="toggleDisabled">
-            {{ client.status === 'disabled' ? 'Enable client' : 'Disable client' }}
+          <button class="btn btn--ghost" :disabled="clientBusy" @click="toggleDisabled">
+            {{ client.status === 'disabled' ? 'Enable Client' : 'Disable Client' }}
           </button>
         </div>
         <p v-if="client.status === 'disabled'" class="note">
@@ -269,32 +256,29 @@ watch(
         <p v-if="clientError" class="error">{{ clientError }}</p>
       </header>
 
-      <p v-if="store.usingMock" class="note">Demo data: managing clients needs the Boombox API.</p>
-
       <!-- Queries -->
       <section>
         <div class="section-row">
-          <h3 class="label">Queries <span class="count">{{ queries.filter((q) => q.enabled).length }} on</span></h3>
-          <button v-if="!add.open" class="link-btn" :disabled="store.usingMock" @click="add.open = true">
-            + Add query
+          <h3 class="label">Assigned Queries <span class="count">{{ queries.filter((q) => q.enabled).length }} on</span></h3>
+          <button v-if="!add.open" class="link-btn" @click="add.open = true">
+            + Add Query
           </button>
         </div>
         <p class="hint">
-          The osquery queries this client runs every time it polls. Only the ones turned on are
-          sent.
+          Enabled queries are sent to this client when it polls. To see past results, open Activity.
         </p>
 
         <form v-if="add.open" class="card form" @submit.prevent="addQuery">
           <label>
             Query
             <select v-model="add.choice" class="input">
-              <option value="" disabled>Choose a query…</option>
+              <option value="" disabled>Choose a Query…</option>
               <optgroup v-if="defaults.length" :label="`Defaults for ${TYPE_LABEL[client.os_type ?? ''] ?? 'this OS'}`">
                 <option v-for="d in defaults" :key="d.name" :value="d.name" :disabled="taken.has(d.name)">
                   {{ d.name }}{{ taken.has(d.name) ? ' (already added)' : '' }}
                 </option>
               </optgroup>
-              <option :value="CUSTOM">Custom query…</option>
+              <option :value="CUSTOM">Custom Query…</option>
             </select>
           </label>
 
@@ -325,14 +309,14 @@ watch(
           <div class="form-actions">
             <button type="button" class="btn btn--ghost" @click="add.open = false">Cancel</button>
             <button type="submit" class="btn btn--primary" :disabled="!canAdd">
-              {{ add.saving ? 'Adding…' : 'Add query' }}
+              {{ add.saving ? 'Adding…' : 'Add Query' }}
             </button>
           </div>
         </form>
 
         <p v-if="queriesError" class="error">{{ queriesError }}</p>
         <p v-if="queriesLoading" class="hint">Loading queries…</p>
-        <p v-else-if="!queries.length && !queriesError && !store.usingMock" class="empty">
+        <p v-else-if="!queries.length && !queriesError" class="empty">
           No queries: this client has nothing to run. Add one above.
         </p>
 
@@ -392,7 +376,7 @@ watch(
                 :disabled="savingId === q.query_id"
                 @click="saveQuery(q, q.query_configuration.query ?? '', !q.enabled)"
               >
-                {{ q.enabled ? 'Turn off' : 'Turn on' }}
+                {{ q.enabled ? 'Turn Off' : 'Turn On' }}
               </button>
               <button class="link-btn" :disabled="savingId === q.query_id" @click="startEdit(q)">Edit</button>
               <button class="link-btn link-btn--danger" :disabled="savingId === q.query_id" @click="removingId = q.query_id">
@@ -406,9 +390,9 @@ watch(
       <!-- Custom remediation script -->
       <section>
         <div class="section-row">
-          <h3 class="label">Custom remediation script</h3>
-          <button v-if="!fix.open" class="link-btn" :disabled="store.usingMock" @click="fix.open = true">
-            + New script
+          <h3 class="label">Custom Remediation Script</h3>
+          <button v-if="!fix.open" class="link-btn" @click="fix.open = true">
+            + New Script
           </button>
         </div>
         <p class="hint">
@@ -417,7 +401,7 @@ watch(
           once someone approves it.
         </p>
         <p v-if="fix.savedId !== null && !fix.open" class="success">
-          Fix #{{ fix.savedId }} is waiting for review. <a href="#/review">Open the Review queue</a>
+          Fix #{{ fix.savedId }} is waiting for review. <a class="action-link" :href="`#/review?fix=${fix.savedId}`">Open Fix for Review</a>
         </p>
 
         <form v-if="fix.open" class="card form" @submit.prevent="addFix">
@@ -428,7 +412,7 @@ watch(
           <label>
             Severity
             <select v-model="fix.severity" class="input">
-              <option v-for="s in SEVERITIES" :key="s" :value="s">{{ s }}</option>
+              <option v-for="s in SEVERITIES" :key="s" :value="s">{{ s.charAt(0).toUpperCase() + s.slice(1) }}</option>
             </select>
           </label>
           <label>
@@ -450,7 +434,7 @@ watch(
           <div class="form-actions">
             <button type="button" class="btn btn--ghost" @click="fix.open = false">Cancel</button>
             <button type="submit" class="btn btn--primary" :disabled="!canAddFix">
-              {{ fix.saving ? 'Saving…' : 'Send to review' }}
+              {{ fix.saving ? 'Saving…' : 'Send to Review' }}
             </button>
           </div>
         </form>
@@ -461,11 +445,13 @@ watch(
       <div class="placeholder__icon">🖥️</div>
       <p>Select a client to manage its queries, disable it, or write a custom remediation script.</p>
     </div>
-  </aside>
+  </section>
 </template>
 
 <style scoped>
 .detail {
+  min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -473,47 +459,10 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 20px;
-  position: sticky;
-  top: 20px;
-  max-height: calc(100vh - 40px);
-  overflow-y: auto;
-}
-.head-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 .title {
   font-size: 1.15rem;
   margin: 10px 0 0;
-}
-.icon-btn {
-  margin-left: auto;
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
-  border-radius: 6px;
-  width: 28px;
-  height: 28px;
-  cursor: pointer;
-  font-size: 0.8rem;
-}
-.icon-btn:hover {
-  color: var(--text);
-  border-color: var(--muted);
-}
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 0.8rem;
-  color: var(--muted);
-  margin-top: 6px;
-}
-.client-id {
-  font-size: 0.74rem;
-  color: var(--muted);
-  margin-top: 2px;
 }
 .client-actions {
   display: flex;
@@ -631,7 +580,6 @@ label code,
   box-sizing: border-box;
 }
 .input:focus {
-  outline: none;
   border-color: var(--accent);
 }
 textarea.input {
@@ -755,5 +703,8 @@ textarea.input {
 .placeholder__icon {
   font-size: 2.4rem;
   margin-bottom: 12px;
+}
+@media (max-width: 520px) {
+  .detail { padding: 14px; }
 }
 </style>

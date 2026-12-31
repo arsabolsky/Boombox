@@ -123,3 +123,101 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Shared hit areas and focus for lists that open a detail panel. */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.selection-row {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.selection-row:last-child {
+  border-bottom: 0;
+}
+
+.selection-row:hover,
+.evidence-report-row:hover {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.selection-row[aria-pressed="true"],
+.evidence-report-row:has(button[aria-pressed="true"]) {
+  background: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.selection-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.panel-close {
+  margin-left: auto;
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  min-height: 32px;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.panel-close:hover {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
+.action-link,
+.action-link:visited {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--accent);
+  font-size: .86rem;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.action-link:hover {
+  color: var(--text);
+}
+
+/* Keep full-row actions in semantic tables and contain wide columns on small screens. */
+.table-row-action {
+  padding: 2px 0;
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.table-row-action:hover { color: var(--accent); }
+.table-row-action::after { content: ''; position: absolute; inset: 0; }
+.table-row-action:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.table-scroll { max-width: 100%; overflow: auto; }
+
+.table-search {
+  min-width: 0;
+  max-width: 100%;
+  padding: 6px 9px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: .82rem;
+}

@@ -13,7 +13,7 @@ export type Health = 'at_risk' | 'offline' | 'degraded' | 'healthy' | 'disabled'
 export const HEALTH_ORDER: Health[] = ['at_risk', 'offline', 'degraded', 'healthy', 'disabled']
 
 export const HEALTH_LABEL: Record<Health, string> = {
-  at_risk: 'At risk',
+  at_risk: 'At Risk',
   offline: 'Offline',
   degraded: 'Degraded',
   healthy: 'Healthy',
@@ -35,19 +35,19 @@ export function assess(e: Endpoint, now = Date.now()): HealthResult {
 
   const seenAgo = e.last_seen ? now - new Date(e.last_seen).getTime() : Infinity
   if (!Number.isFinite(seenAgo) || seenAgo > OFFLINE_AFTER_MS) {
-    found.push({ health: 'offline', reason: e.last_seen ? 'Agent not reporting' : 'Agent has never checked in' })
+    found.push({ health: 'offline', reason: e.last_seen ? 'No recent client contact' : 'No client contact recorded' })
   } else if (seenAgo > STALE_AFTER_MS) {
-    found.push({ health: 'degraded', reason: 'Check-ins are late' })
+    found.push({ health: 'degraded', reason: 'Client contact is overdue' })
   }
 
   const severe = e.pending_critical + e.pending_high
-  if (e.pending_critical) found.push({ health: 'at_risk', reason: `${plural(e.pending_critical, 'critical alert')} unresolved` })
-  if (e.pending_high) found.push({ health: 'at_risk', reason: `${plural(e.pending_high, 'high alert')} unresolved` })
+  if (e.pending_critical) found.push({ health: 'at_risk', reason: `${plural(e.pending_critical, 'critical alert')} awaiting review` })
+  if (e.pending_high) found.push({ health: 'at_risk', reason: `${plural(e.pending_high, 'high alert')} awaiting review` })
   const minor = e.pending_medium + e.pending_low
-  if (minor && !severe) found.push({ health: 'degraded', reason: `${plural(minor, 'lower-severity alert')} unresolved` })
+  if (minor && !severe) found.push({ health: 'degraded', reason: `${plural(minor, 'lower-severity alert')} awaiting review` })
   else if (minor) found.push({ health: 'at_risk', reason: `+${plural(minor, 'lower-severity alert')}` })
 
-  if (found.length === 0) return { health: 'healthy', reasons: ['Reporting normally, no open alerts'] }
+  if (found.length === 0) return { health: 'healthy', reasons: ['Recent client contact, no alerts awaiting review'] }
   const health = HEALTH_ORDER.find((h) => found.some((f) => f.health === h))!
   return { health, reasons: found.map((f) => f.reason) }
 }
