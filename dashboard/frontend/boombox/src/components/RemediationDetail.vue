@@ -113,7 +113,7 @@ async function copyScript() {
         <h3 class="section__label">Affected Device</h3>
         <div class="client">
           <span class="client__host">{{ item.hostname ?? 'Unknown Device' }}</span>
-          <a v-if="item.hostname && store.endpoints.some((device) => device.client_id === item?.client_id)"
+          <a class="action-link" v-if="item.hostname && store.endpoints.some((device) => device.client_id === item?.client_id)"
             :href="`#/clients?device=${encodeURIComponent(item.hostname)}&fix=${item.id}`"
           >
             View Device Activity

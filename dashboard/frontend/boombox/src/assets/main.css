@@ -179,6 +179,21 @@ body {
   color: var(--text);
 }
 
+.action-link,
+.action-link:visited {
+  width: fit-content;
+  max-width: 100%;
+  color: var(--accent);
+  font-size: .86rem;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.action-link:hover {
+  color: var(--text);
+}
+
 /* Keep full-row actions in semantic tables and contain wide columns on small screens. */
 .table-row-action {
   padding: 2px 0;

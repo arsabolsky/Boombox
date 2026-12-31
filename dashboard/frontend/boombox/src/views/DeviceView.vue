@@ -112,7 +112,7 @@ function reportTime(id: number) {
 <template>
   <div class="device-view">
     <header class="device-header">
-      <a class="detail-link" href="#/clients">← All Devices</a>
+      <a class="action-link" href="#/clients">← All Devices</a>
       <h2 id="device-heading" tabindex="-1">{{ device.hostname }}</h2>
       <p class="device-meta">
         <span>{{ device.os_version || device.os || 'Unknown OS' }}</span>
@@ -281,7 +281,7 @@ function reportTime(id: number) {
             <p>{{ selected.fix.summary }}</p>
           </section>
           <RemediationExecution v-if="isApproved(selected.fix)" :key="selected.fix.id" :item="selected.fix" label="Latest Script Run" />
-          <a class="detail-link" :href="`#/${selected.fix.status === 'pending_review' ? 'review' : 'backlog'}?fix=${selected.fix.id}`">
+          <a class="action-link" :href="`#/${selected.fix.status === 'pending_review' ? 'review' : 'backlog'}?fix=${selected.fix.id}`">
             {{ selected.fix.status === 'pending_review' ? 'Open Fix for Review' : 'Open Fix History' }}
           </a>
         </div>
@@ -340,8 +340,6 @@ tr:last-child > td, tr:last-child > th[scope="row"] { border-bottom: 0; }
 .detail-type { font-weight: 650; }
 .detail-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
 .activity-status { font-weight: 650; }
-.detail-link { color: var(--accent); font-weight: 600; text-decoration: none; }
-.detail-link:hover { text-decoration: underline; }
 .result .table-search { margin-bottom: 8px; }
 .query-list { display: grid; gap: 3px; padding: 12px 16px; }
 .query-list h4, .result-heading h4 { margin: 0; }

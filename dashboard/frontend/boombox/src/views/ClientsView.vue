@@ -102,7 +102,7 @@ const typeCounts = computed(() => ({
   <section v-show="!selected" id="device-inventory" tabindex="-1" class="clients" aria-label="Device Inventory">
     <p v-if="deviceHost && !store.loading" class="scope-message">
       {{ matches.length > 1 ? 'More than one device uses this hostname. Choose a device below.' : 'This device could not be found.' }}
-      <a href="#/clients">All Devices</a>
+      <a class="action-link" href="#/clients">All Devices</a>
     </p>
     <div class="summary" role="group" aria-label="Device Health">
       <button

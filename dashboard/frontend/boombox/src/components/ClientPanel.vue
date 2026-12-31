@@ -401,7 +401,7 @@ watch(
           once someone approves it.
         </p>
         <p v-if="fix.savedId !== null && !fix.open" class="success">
-          Fix #{{ fix.savedId }} is waiting for review. <a :href="`#/review?fix=${fix.savedId}`">Open Fix for Review</a>
+          Fix #{{ fix.savedId }} is waiting for review. <a class="action-link" :href="`#/review?fix=${fix.savedId}`">Open Fix for Review</a>
         </p>
 
         <form v-if="fix.open" class="card form" @submit.prevent="addFix">
