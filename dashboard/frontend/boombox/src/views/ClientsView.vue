@@ -19,7 +19,7 @@ const columns = [
   { key: 'hostname', label: 'Device' },
   { key: 'reason', label: 'Reason' },
   { key: 'pending', label: 'Pending Review' },
-  { key: 'seen', label: 'Last Seen' },
+  { key: 'seen', label: 'Last Client Contact' },
   { key: 'events_24h', label: 'Events (24h)' },
 ] as const
 const deviceSort = useTableSort<(typeof columns)[number]['key']>('health')
@@ -143,7 +143,7 @@ const typeCounts = computed(() => ({
         <option value="windows">Windows ({{ typeCounts.windows }})</option>
       </select>
       <span class="muted">
-        Degraded after {{ mins(STALE_AFTER_MS) }} min without a check-in, offline after
+        Degraded after {{ mins(STALE_AFTER_MS) }} min without client contact, offline after
         {{ mins(OFFLINE_AFTER_MS) }} min. High or critical alerts awaiting review mark a device as At Risk.
       </span>
     </div>
@@ -405,7 +405,7 @@ const typeCounts = computed(() => ({
   .col-ev { grid-column: 2; }
   .col-ev::before { content: 'Events (24h): '; }
   .col-seen { grid-column: 2; }
-  .col-seen::before { content: 'Last Seen: '; }
+  .col-seen::before { content: 'Last Client Contact: '; }
   .why,
   .alerts {
     grid-column: 1 / -1;

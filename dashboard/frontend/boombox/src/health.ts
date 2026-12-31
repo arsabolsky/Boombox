@@ -35,9 +35,9 @@ export function assess(e: Endpoint, now = Date.now()): HealthResult {
 
   const seenAgo = e.last_seen ? now - new Date(e.last_seen).getTime() : Infinity
   if (!Number.isFinite(seenAgo) || seenAgo > OFFLINE_AFTER_MS) {
-    found.push({ health: 'offline', reason: e.last_seen ? 'Agent not reporting' : 'Agent has never checked in' })
+    found.push({ health: 'offline', reason: e.last_seen ? 'No recent client contact' : 'No client contact recorded' })
   } else if (seenAgo > STALE_AFTER_MS) {
-    found.push({ health: 'degraded', reason: 'Check-ins are late' })
+    found.push({ health: 'degraded', reason: 'Client contact is overdue' })
   }
 
   const severe = e.pending_critical + e.pending_high
@@ -47,7 +47,7 @@ export function assess(e: Endpoint, now = Date.now()): HealthResult {
   if (minor && !severe) found.push({ health: 'degraded', reason: `${plural(minor, 'lower-severity alert')} awaiting review` })
   else if (minor) found.push({ health: 'at_risk', reason: `+${plural(minor, 'lower-severity alert')}` })
 
-  if (found.length === 0) return { health: 'healthy', reasons: ['Reporting normally, no alerts awaiting review'] }
+  if (found.length === 0) return { health: 'healthy', reasons: ['Recent client contact, no alerts awaiting review'] }
   const health = HEALTH_ORDER.find((h) => found.some((f) => f.health === h))!
   return { health, reasons: found.map((f) => f.reason) }
 }

@@ -18,8 +18,8 @@ const search = ref('')
 const resultSearch = ref('')
 const activityColumns = [
   { key: 'time', label: 'Time (UTC)' },
-  { key: 'title', label: 'Activity' },
-  { key: 'status', label: 'Status' },
+  { key: 'event', label: 'Event' },
+  { key: 'title', label: 'Details' },
 ] as const
 const activitySort = useTableSort<(typeof activityColumns)[number]['key']>('time', 'descending')
 const resultSort = useTableSort<string>('')
@@ -40,7 +40,7 @@ const filtered = computed(() => {
   const rows = activity.value.filter((item) =>
     (!kind.value || item.kind === kind.value) &&
     Date.parse(item.at) >= cutoff &&
-    matchesSearch(search.value, item.title, item.status, ACTIVITY_LABEL[item.kind]),
+    matchesSearch(search.value, item.event, item.title, item.detail, ACTIVITY_LABEL[item.kind]),
   )
   return activitySort.sort(rows, (item, column) => column === 'time' ? sortTime(item.at) : item[column])
 })
@@ -94,7 +94,7 @@ async function closeDetails() {
 function reveal(item: DeviceActivity) {
   section.value = 'activity'
   if (kind.value && kind.value !== item.kind) kind.value = ''
-  if (!matchesSearch(search.value, item.title, item.status, ACTIVITY_LABEL[item.kind])) search.value = ''
+  if (!matchesSearch(search.value, item.event, item.title, item.detail, ACTIVITY_LABEL[item.kind])) search.value = ''
   if (windowDays.value && Date.parse(item.at) < Date.now() - windowDays.value * 86_400_000) windowDays.value = 0
   select(item.id)
 }
@@ -117,7 +117,7 @@ function reportTime(id: number) {
       <p class="device-meta">
         <span>{{ device.os_version || device.os || 'Unknown OS' }}</span>
         <strong>{{ HEALTH_LABEL[status.health] }}</strong>
-        <span :title="fullTime(device.last_seen)">Last seen {{ device.last_seen ? timeAgo(device.last_seen) : 'never' }}</span>
+        <span :title="fullTime(device.last_seen)">Last Client Contact · {{ device.last_seen ? timeAgo(device.last_seen) : 'Never' }}</span>
         <span v-if="pending">{{ pending }} awaiting review</span>
       </p>
     </header>
@@ -142,9 +142,9 @@ function reportTime(id: number) {
             <span>Activity Type</span>
             <select v-model="kind">
               <option value="">All Activity</option>
-              <option v-if="store.usingMock" value="report">Query Reports</option>
-              <option v-if="store.usingMock" value="change">Observed Changes</option>
-              <option value="fix">Remediations</option>
+              <option v-if="store.usingMock" value="report">{{ ACTIVITY_LABEL.report }}</option>
+              <option v-if="store.usingMock" value="change">{{ ACTIVITY_LABEL.change }}</option>
+              <option value="fix">{{ ACTIVITY_LABEL.fix }}</option>
             </select>
           </label>
           <label>
@@ -157,6 +157,20 @@ function reportTime(id: number) {
           </label>
           <input v-model="search" class="table-search" type="search" placeholder="Search activity…" aria-label="Search Activity" />
         </div>
+
+        <details class="activity-guide">
+          <summary>What Do These Events Mean?</summary>
+          <dl>
+            <dt>Last Client Contact</dt>
+            <dd>The most recent time Boombox heard from the client, such as a request for work or a report submission.</dd>
+            <dt>Query Report</dt>
+            <dd>The client sent the results of its monitoring queries. A report can include query errors.</dd>
+            <dt>Observed Change</dt>
+            <dd>Boombox found a difference between two query reports from this device.</dd>
+            <dt>Fix Event</dt>
+            <dd>A fix was proposed or reviewed, a script was sent, or the client reported how the script ran.</dd>
+          </dl>
+        </details>
 
         <p v-if="!filtered.length" class="empty">
           {{ activity.length ? 'No activity matches these filters.' : 'No activity is available for this device.' }}
@@ -178,11 +192,17 @@ function reportTime(id: number) {
                     <span>{{ fullTime(item.at).slice(11, 16) }}</span>
                   </time>
                 </td>
-                <td>
-                  <button :id="`activity-${item.id}`" type="button" class="table-row-action" :aria-controls="selected?.id === item.id ? detailId : undefined" :aria-pressed="selected?.id === item.id" @click="select(item.id)">{{ item.title }}</button>
-                  <small v-if="item.kind !== 'report'">{{ ACTIVITY_LABEL[item.kind] }}</small>
+                <td class="event-column">
+                  <button :id="`activity-${item.id}`" type="button" class="table-row-action event-name"
+                    :data-tone="item.kind === 'fix' ? item.tone : undefined"
+                    :aria-label="`${item.event} · ${item.title}`"
+                    :aria-controls="selected?.id === item.id ? detailId : undefined"
+                    :aria-pressed="selected?.id === item.id" @click="select(item.id)">{{ item.event }}</button>
                 </td>
-                <td><span class="activity-status" :class="item.tone">{{ item.status }}</span></td>
+                <td>
+                  <span>{{ item.title }}</span>
+                  <small v-if="item.detail && item.kind !== 'fix'" :class="item.tone">{{ item.detail }}</small>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -192,13 +212,9 @@ function reportTime(id: number) {
       <section v-if="selected" :id="detailId" class="panel detail-panel" aria-labelledby="activity-detail-heading">
         <header class="panel-heading">
           <div>
-            <p v-if="selected.kind !== 'report'" class="detail-type">{{ ACTIVITY_LABEL[selected.kind] }}</p>
+            <p class="detail-type" :class="selected.kind === 'fix' ? selected.tone : undefined">{{ selected.event }}</p>
             <h3 id="activity-detail-heading" ref="detailHeading" tabindex="-1">{{ selected.title }}</h3>
-            <p class="detail-meta">
-              <span v-if="selected.kind !== 'report'" class="activity-status" :class="selected.tone">{{ selected.status }}</span>
-              <span v-if="selected.kind === 'report'">Received <time :datetime="selected.at">{{ fullTime(selected.at) }}</time></span>
-              <time v-else :datetime="selected.at">{{ fullTime(selected.at) }}</time>
-            </p>
+            <time :datetime="selected.at">{{ fullTime(selected.at) }}</time>
           </div>
           <button type="button" class="panel-close" @click="closeDetails">Close Details</button>
         </header>
@@ -276,6 +292,7 @@ function reportTime(id: number) {
         </template>
 
         <div v-else class="result fix-detail">
+          <p>{{ selected.detail }}</p>
           <section v-if="selected.fix.summary">
             <h4>Proposed Fix</h4>
             <p>{{ selected.fix.summary }}</p>
@@ -317,11 +334,15 @@ p, small, .count { color: var(--muted); font-size: .8rem; }
 .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; padding: 10px 16px; border-bottom: 1px solid var(--border); }
 .filters label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: .75rem; }
 select { max-width: 100%; padding: 5px 7px; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 5px; font: inherit; }
+.activity-guide { padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.activity-guide summary { color: var(--accent); }
+.activity-guide dl { display: grid; gap: 4px 12px; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); margin: 8px 0 4px; font-size: .8rem; }
+.activity-guide dt { font-weight: 600; }
+.activity-guide dd { margin: 0; color: var(--muted); }
 .record-list { max-height: 34rem; overflow: auto; }
 .empty { padding: 12px 16px; }
 .query-list { border-bottom: 1px solid var(--border); }
 time { font-family: var(--mono); font-size: .75rem; color: var(--muted); }
-.activity-status { color: var(--muted); font-size: .76rem; overflow-wrap: anywhere; }
 .warning { color: var(--status-pending); }
 .danger { color: var(--status-denied); }
 .success { color: var(--status-approved); }
@@ -334,12 +355,14 @@ tr:last-child > td, tr:last-child > th[scope="row"] { border-bottom: 0; }
 .activity-row:has([aria-pressed="true"]) { background: color-mix(in srgb, var(--accent) 13%, var(--surface)); }
 .activity-row small { display: block; }
 .timestamp { width: 7.25rem; }
+.event-column { width: 12rem; }
+.event-name { font-weight: 600; overflow-wrap: anywhere; }
+.event-name[data-tone="success"] { color: var(--status-approved); }
+.event-name[data-tone="danger"] { color: var(--status-denied); }
 .timestamp span { display: block; }
 .detail-panel .panel-heading { align-items: start; }
 .detail-panel h3 { font-size: 1.12rem; margin-block: 4px; }
 .detail-type { font-weight: 650; }
-.detail-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
-.activity-status { font-weight: 650; }
 .result .table-search { margin-bottom: 8px; }
 .query-list { display: grid; gap: 3px; padding: 12px 16px; }
 .query-list h4, .result-heading h4 { margin: 0; }
@@ -369,5 +392,8 @@ pre { max-height: 18rem; overflow: auto; padding: 9px; background: var(--code-bg
 @media (max-width: 520px) {
   .activity-table th, .activity-table td { padding-inline: 6px; }
   .timestamp { width: auto; }
+  .event-column { width: 32%; }
+  .activity-guide dl { grid-template-columns: 1fr; }
+  .activity-guide dd + dt { margin-top: 3px; }
 }
 </style>

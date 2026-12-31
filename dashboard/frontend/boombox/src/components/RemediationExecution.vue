@@ -18,11 +18,11 @@ function setStreamOpen(stream: (typeof streams)[number], event: Event) {
 const hasReport = computed(() => state.value === 'succeeded' || state.value === 'failed')
 
 const explanation: Record<ExecutionState, string> = {
-  awaiting_delivery: 'The server is waiting for the endpoint to pick up the script.',
-  delivered: 'The server handed off the script and is waiting for the endpoint to report an outcome.',
-  succeeded: 'The endpoint reported success. Confirm the issue cleared using endpoint evidence.',
-  failed: 'The endpoint reported a failed run. Inspect the script output for details.',
-  legacy_delivery: 'The server handed off the script before execution reporting was available.',
+  awaiting_delivery: 'The server is waiting for the client to pick up the script.',
+  delivered: 'Boombox sent the script and is waiting for the client to report how it ran.',
+  succeeded: 'The client reported success. Confirm the issue cleared using endpoint evidence.',
+  failed: 'The client reported a failed run. Inspect the script output for details.',
+  legacy_delivery: 'Boombox sent the script before run tracking was available.',
   unavailable: 'Execution tracking is unavailable for this record.',
   not_scheduled: 'This remediation has not been queued.',
 }
@@ -44,11 +44,11 @@ function utcTime(value?: string | null) {
     <p class="execution__note">{{ explanation[state] }}</p>
     <dl v-if="item.delivered_at || hasReport" class="execution__facts">
       <div>
-        <dt>Delivered</dt>
+        <dt>Script Sent</dt>
         <dd>{{ utcTime(item.delivered_at) }}</dd>
       </div>
       <div v-if="hasReport">
-        <dt>Reported</dt>
+        <dt>Run Result Received</dt>
         <dd>{{ utcTime(item.reported_at) }}</dd>
       </div>
       <div v-if="hasReport">
