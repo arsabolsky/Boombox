@@ -17,10 +17,8 @@ headers {
 docs {
   GET /api/v1/poll/remediations
 
-  Called by the client every few minutes: fix scripts a person approved.
+  The server marks each approved script delivered as it hands it out, so the
+  script is sent only once.
 
-  Run each one right away. Each script is sent only once: the server marks it
-  executed as it hands it out.
-
-  Each approved fix is handed out once, then marked executed.
+  Run the script and use its id for Report remediation result.
 }

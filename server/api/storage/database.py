@@ -1,4 +1,5 @@
 import os
+from base64 import b64decode, b64encode
 from uuid import UUID
 
 import psycopg
@@ -23,6 +24,14 @@ def get_connection():
 EXTRA_SCHEMA = """
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_decision TEXT;
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_reason TEXT;
+
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_status TEXT
+    CHECK (execution_status IN ('delivered', 'succeeded', 'failed'));
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS reported_at TIMESTAMPTZ;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_exit_code INTEGER;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_stdout TEXT;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_stderr TEXT;
 
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
@@ -179,8 +188,8 @@ def record_client_activity(client_id, polled=False):
 def open_fingerprints(client_id):
     """Fingerprints of findings that already have an open fix script for this client.
 
-    "Open" means pending_review or approved (not denied, not executed yet). The
-    fingerprints are stored in each event's raw_data by remediation/save.py.
+    An open fix is pending review or approved and awaiting delivery.
+    The fingerprints are stored in each event's raw_data by remediation/save.py.
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
@@ -191,6 +200,8 @@ def open_fingerprints(client_id):
                 JOIN remediations r ON r.event_id = e.id
                 WHERE r.client_id = %s
                   AND r.status IN ('pending_review', 'approved')
+                  AND r.execution_status IS NULL
+                  AND (r.status = 'pending_review' OR r.proposed_script ~ '[^[:space:]]')
                   AND e.raw_data ? 'fingerprints';
                 """,
                 (UUID(str(client_id)),),
@@ -287,7 +298,13 @@ REMEDIATION_COLUMNS = """
     r.client_id::text AS client_id,
     c.hostname,
     r.judge_decision,
-    r.judge_reason
+    r.judge_reason,
+    r.execution_status,
+    r.delivered_at,
+    r.reported_at,
+    r.execution_exit_code AS exit_code,
+    r.execution_stdout AS stdout,
+    r.execution_stderr AS stderr
 """
 
 
@@ -304,7 +321,12 @@ def list_remediations():
                 """
             )
 
-            return cur.fetchall()
+            rows = cur.fetchall()
+
+    for row in rows:
+        row["stdout"] = _decode_remediation_output(row["stdout"])
+        row["stderr"] = _decode_remediation_output(row["stderr"])
+    return rows
 
 
 def get_remediation(remediation_id):
@@ -321,7 +343,12 @@ def get_remediation(remediation_id):
                 (remediation_id,),
             )
 
-            return cur.fetchone()
+            row = cur.fetchone()
+
+    if row is not None:
+        row["stdout"] = _decode_remediation_output(row["stdout"])
+        row["stderr"] = _decode_remediation_output(row["stderr"])
+    return row
 
 
 def update_remediation_script(remediation_id, script):
@@ -345,8 +372,7 @@ def review_remediation(remediation_id, status, reviewed_by):
     """Approve or deny a fix still waiting for review.
 
     Returns the updated id, status, reviewed_at and reviewed_by, or None if the fix
-    doesn't exist or was already reviewed (so an executed fix can't be approved again
-    and run a second time).
+    can't be reviewed. Approval requires a script with at least one non-whitespace character.
     """
     with get_connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
@@ -359,34 +385,109 @@ def review_remediation(remediation_id, status, reviewed_by):
                     reviewed_by = %s
                 WHERE id = %s
                   AND status = 'pending_review'
+                  AND (%s <> 'approved' OR proposed_script ~ '[^[:space:]]')
                 RETURNING id, status, reviewed_at, reviewed_by;
                 """,
-                (status, reviewed_by, remediation_id),
+                (status, reviewed_by, remediation_id, status),
             )
 
             return cur.fetchone()
 
 
 def take_approved_remediations(client_id):
-    """Hand out this client's approved scripts and mark them 'executed' in one step.
+    """Return this client's approved scripts and mark them delivered in one update.
 
-    Each approved script is returned once: the same UPDATE that returns it also
-    marks it executed, so the client won't get it again.
+    Only scripts awaiting delivery qualify, so each script is returned once.
     """
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
                 UPDATE remediations
-                SET status = 'executed'
+                SET execution_status = 'delivered',
+                    delivered_at = NOW()
                 WHERE client_id = %s
                   AND status = 'approved'
+                  AND execution_status IS NULL
+                  AND proposed_script ~ '[^[:space:]]'
                 RETURNING id, proposed_script;
                 """,
                 (UUID(str(client_id)),),
             )
 
             return cur.fetchall()
+
+
+REMEDIATION_RESULT_COLUMNS = """
+    id,
+    execution_status,
+    execution_exit_code AS exit_code,
+    execution_stdout AS stdout,
+    execution_stderr AS stderr,
+    reported_at
+"""
+
+
+def _decode_remediation_output(output: str | None) -> str | None:
+    """Decode Base64 execution output, preserving NULL for scripts that have not reported."""
+    if output is None:
+        return None
+    return b64decode(output).decode("utf-8")
+
+
+def record_remediation_result(
+    remediation_id: int,
+    client_id: str,
+    status: str,
+    exit_code: int,
+    stdout: str,
+    stderr: str,
+) -> tuple[str, dict | None]:
+    """Save the first final result for a delivered script, or accept an identical retry."""
+    owner = UUID(client_id)
+    # PostgreSQL TEXT cannot store NUL characters from process output directly.
+    result = (
+        status,
+        exit_code,
+        b64encode(stdout.encode("utf-8")).decode("ascii"),
+        b64encode(stderr.encode("utf-8")).decode("ascii"),
+    )
+    outcome = "saved"
+    with get_connection() as conn:
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                f"""
+                UPDATE remediations
+                SET execution_status = %s,
+                    execution_exit_code = %s,
+                    execution_stdout = %s,
+                    execution_stderr = %s,
+                    reported_at = NOW()
+                WHERE id = %s AND client_id = %s AND execution_status = 'delivered'
+                RETURNING {REMEDIATION_RESULT_COLUMNS};
+                """,
+                (*result, remediation_id, owner),
+            )
+            row = cur.fetchone()
+            if row is None:
+                cur.execute(
+                    f"""
+                    SELECT {REMEDIATION_RESULT_COLUMNS}
+                    FROM remediations
+                    WHERE id = %s AND client_id = %s;
+                    """,
+                    (remediation_id, owner),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return "not_found", None
+                stored_result = (row["execution_status"], row["exit_code"], row["stdout"], row["stderr"])
+                if stored_result != result:
+                    outcome = "conflict"
+
+    row["stdout"] = _decode_remediation_output(row["stdout"])
+    row["stderr"] = _decode_remediation_output(row["stderr"])
+    return outcome, row
 
 
 # ============================================
