@@ -12,7 +12,7 @@ const status = computed(() => {
 })
 const hint = computed(() => {
   if (store.discordEnabled === null) return 'Notification status has not been loaded from the server.'
-  if (!store.discordConfigured) return 'Set DISCORD_WEBHOOK_URL in the project .env file, then recreate the API service.'
+  if (!store.discordConfigured) return 'Add a Discord webhook to turn on notifications.'
   return 'Send newly generated alerts from all devices to Discord.'
 })
 </script>

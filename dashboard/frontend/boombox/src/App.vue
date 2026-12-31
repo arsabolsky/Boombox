@@ -5,7 +5,7 @@ import ReviewView from './views/ReviewView.vue'
 import BacklogView from './views/BacklogView.vue'
 import DashboardView from './views/DashboardView.vue'
 import ClientsView from './views/ClientsView.vue'
-import DiscordNotifications from './components/DiscordNotifications.vue'
+import PlatformSettingsView from './views/PlatformSettingsView.vue'
 import { assess } from './health'
 
 type Page = 'review' | 'backlog' | 'dashboard' | 'clients' | 'settings'
@@ -97,24 +97,13 @@ const SUBTITLES: Record<Page, string> = {
       <ReviewView v-if="page === 'review'" />
       <BacklogView v-else-if="page === 'backlog'" />
       <DashboardView v-else-if="page === 'dashboard'" />
-      <section v-else-if="page === 'settings'" class="platform-settings" aria-labelledby="platform-settings-title">
-        <h2 id="platform-settings-title">Platform Settings</h2>
-        <DiscordNotifications />
-      </section>
+      <PlatformSettingsView v-else-if="page === 'settings'" />
       <ClientsView v-else :device-host="params.get('device')" :linked-fix="Number(params.get('fix')) || null" />
     </main>
   </div>
 </template>
 
 <style scoped>
-.platform-settings {
-  max-width: 640px;
-  padding: 16px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-}
-.platform-settings h2 { margin: 0 0 14px; font-size: 1.1rem; }
 .app {
   max-width: 1320px;
   margin: 0 auto;

@@ -226,7 +226,7 @@ only. Each submission gets its own row, including retries. Results identify
 queries by name, so the report cannot reliably identify the SQL revision run
 if a query was edited while the client was working.
 
-To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. If
+For an environment default, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. If
 the stack is already running, use `docker compose up -d api` from the repo root to apply
 the new configuration. The API posts a notification after saving each newly generated
 remediation. Alert processing continues if the webhook is unavailable.
@@ -236,6 +236,34 @@ devices. It defaults to on and is saved in PostgreSQL, so switching it off survi
 refreshes and API restarts. With no webhook configured, the switch displays **Not Configured**
 and is disabled.
 Settings that cannot be read or saved show an error instead of assuming notifications are on.
+
+### Shared Platform Settings
+
+Platform Settings can replace the Discord webhook, OpenAI and TypeSafe API keys, and
+the GitHub Copilot token. It also selects the models, providers, and reasoning effort
+on this deployment. A save takes effect on subsequent requests and alerts without
+restarting the API. The database stores overrides, and the existing environment
+values are defaults for any field that has never been saved.
+
+To enable editing, provision two different values in the API environment:
+
+- `BOOMBOX_SETTINGS_ADMIN_KEY` is a random key of at least 32 characters. Operators
+  enter it to save settings. The browser does not persist it after saving.
+- `BOOMBOX_SETTINGS_ENCRYPTION_KEY` is a Fernet key. Store and back it up separately
+  from the database. The API uses it to encrypt webhook URLs and provider credentials
+  before saving them. Replacing this key without migrating the stored values makes
+  those values unreadable.
+
+Restart or recreate the API once to read the two bootstrap values. Use an HTTPS
+dashboard URL for shared use. The editor can also be used from a local loopback URL
+for development. Configure the database connection, server addresses, and the two
+bootstrap keys in the deployment environment.
+
+`GET /api/v1/platform-settings` returns model settings, credential availability, and
+whether editing is enabled. `PATCH /api/v1/platform-settings` accepts supplied fields
+from the editor and requires the `X-Settings-Key` header. Neither endpoint returns
+credential values. The browser may leave any credential field blank to keep its
+current value.
 
 ## For the dashboard
 
@@ -338,8 +366,10 @@ Then `docker compose up --build`. Keys you no longer use (`OPENAI_API_KEY`,
 Fine-grained tokens → Generate new token. Resource owner: your own account. Under
 Permissions, Account tab, add **Copilot Requests**. Nothing else is needed. Paste the
 `github_pat_...` token into `COPILOT_GITHUB_TOKEN` in `.env` (never commit it). For quick
-local tests, `gh auth token` also works. Classic `ghp_` tokens do **not** work. Outside
-Docker you can leave it blank and the SDK uses your `gh` login.
+local tests, `gh auth token` also works. Classic `ghp_` tokens do **not** work. When
+the API runs outside Docker under a user already signed in to `gh`, leave the token
+blank in both Platform Settings and the environment to use that login. A CLI login
+on your laptop is separate from the credentials available to a remote API or container.
 
 **How it works:** every call starts a small Copilot runtime process (downloaded into the
 image by the Dockerfile; no Node.js or Copilot CLI needed) with all of Copilot's agent tools

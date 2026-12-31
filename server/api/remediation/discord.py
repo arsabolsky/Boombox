@@ -1,12 +1,13 @@
 """Send alert notifications to the configured Discord webhook."""
 
 import logging
-import os
 from datetime import datetime, timezone
 
 import httpx
 from psycopg import Error as DatabaseError
+from cryptography.fernet import InvalidToken
 
+from platform_config import configuration
 from storage.database import get_setting
 
 logger = logging.getLogger(__name__)
@@ -21,16 +22,12 @@ SEVERITY_STYLE = {
 
 def notify_discord(title: str, severity: str, hostname: str) -> None:
     """Post a newly saved alert. A webhook outage must not stop remediation."""
-    webhook_url = os.getenv("DISCORD_WEBHOOK_URL", "").strip()
-    if not webhook_url:
-        # Optional integration: no settings lookup or per-alert logging when unconfigured.
-        return
-
     try:
-        if not get_setting("discord_notifications_enabled", True):
+        webhook_url = configuration().secret("DISCORD_WEBHOOK_URL")
+        if not webhook_url or not get_setting("discord_notifications_enabled", True):
             return
-    except DatabaseError:
-        logger.warning("Could not read Discord notification setting; skipping notification")
+    except (DatabaseError, InvalidToken, RuntimeError):
+        logger.warning("Could not read the Discord configuration; skipping notification")
         return
 
     level = severity.strip().lower()

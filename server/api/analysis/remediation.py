@@ -13,16 +13,14 @@ person approves or denies it on the dashboard, and only then does the client run
 """
 
 import json
-import os
 
 from pydantic import BaseModel
 
 from ai import ask
 from analysis.checks import check_script
+from platform_config import configuration
 from schemas import Client, Finding, QueryResult
 
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-6.1-sol")
-REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low")  # minimal, low, medium or high
 ROWS_PER_QUERY = 200  # cap on snapshot rows sent per query, to keep requests a sensible size
 
 INSTRUCTIONS = """\
@@ -105,8 +103,9 @@ def make_script(
         "snapshot": {r.name: r.rows[:ROWS_PER_QUERY] for r in results},
     }
 
+    config = configuration()
     instructions = INSTRUCTIONS + "\n" + (LINUX_TIPS if client.os == "linux" else WINDOWS_TIPS)
-    fix = ask_openai(json.dumps(details, indent=2), instructions, client.client_id)
+    fix = ask_openai(json.dumps(details, indent=2), instructions, client.client_id, config)
     problems = check_script(fix.script, shell)
 
     if problems:
@@ -116,7 +115,7 @@ def make_script(
             + "\n\nYour previous script:\n" + fix.script
             + "\n\nAutomatic checks found these problems. Fix all of them:\n- " + "\n- ".join(problems)
         )
-        fix = ask_openai(retry, instructions, client.client_id)
+        fix = ask_openai(retry, instructions, client.client_id, config)
         problems = check_script(fix.script, shell)
 
     if problems:
@@ -124,6 +123,9 @@ def make_script(
     return fix, problems
 
 
-def ask_openai(text: str, instructions: str, client_id: str) -> Fix:
+def ask_openai(text: str, instructions: str, client_id: str, config) -> Fix:
     """Ask the AI for a Fix: OpenAI, or GitHub Copilot when AI_PROVIDER=copilot (see ai.py)."""
-    return ask("fix", OPENAI_MODEL, instructions, text, Fix, REASONING_EFFORT, client_id)
+    return ask(
+        "fix", config.value("OPENAI_MODEL"), instructions, text, Fix,
+        config.value("OPENAI_REASONING_EFFORT"), client_id, config,
+    )
