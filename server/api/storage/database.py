@@ -28,6 +28,18 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value JSONB NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS query_reports (
+    id BIGSERIAL PRIMARY KEY,
+    client_id UUID NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload BYTEA NOT NULL,
+    triage_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (triage_status IN ('pending', 'unavailable', 'failed', 'completed'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_query_reports_client_received
+    ON query_reports(client_id, received_at DESC, id DESC);
 """
 
 
@@ -570,3 +582,36 @@ def set_setting(key, value):
             (key, Jsonb(value)),
         )
 
+
+# ============================================
+# QUERY REPORT HISTORY
+# ============================================
+
+def save_query_report(client_id: str, payload: bytes) -> int:
+    """Archive the original body and mark the reporting client as seen."""
+    owner = UUID(client_id)
+    with get_connection() as conn:
+        report_id, received_at = conn.execute(
+            """
+            INSERT INTO query_reports (client_id, payload)
+            VALUES (%s, %s)
+            RETURNING id, received_at;
+            """,
+            (owner, payload),
+        ).fetchone()
+        conn.execute(
+            """
+            UPDATE clients SET last_seen_at = GREATEST(last_seen_at, %s)
+            WHERE client_id = %s;
+            """,
+            (received_at, owner),
+        )
+        return report_id
+
+
+def set_query_report_triage_status(report_id: int, status: str) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            "UPDATE query_reports SET triage_status = %s WHERE id = %s;",
+            (status, report_id),
+        )

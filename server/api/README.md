@@ -157,8 +157,21 @@ curl -s -X POST localhost:8080/api/v1/results -H "X-Client-Id: <client_id>" \
 curl -s localhost:8080/api/v1/poll/remediations -H "X-Client-Id: <client_id>"
 ```
 
-`POST /api/v1/results` needs the AI keys on the server. Without them it answers 503, which
-still tells you your request was in the right format (a wrong format gets a 422).
+### Query report history
+
+The server saves the original JSON body of each valid, authenticated
+`POST /api/v1/results` in PostgreSQL before running triage. Each row in
+`query_reports` has the client ID, server receive time, full payload (including
+query errors), and triage status. The payload is stored as bytes so the original
+JSON is available for future views and investigations.
+
+The API still returns the triage decision on success and HTTP 503 if the AI
+keys are missing. A saved report can have triage status `pending` (analysis
+hasn't finished), `unavailable` (AI keys are missing), `failed` (triage raised
+an error), or `completed` (triage returned a decision). Status tracks triage
+only. Each submission gets its own row, including retries. Results identify
+queries by name, so the report cannot reliably identify the SQL revision run
+if a query was edited while the client was working.
 
 To receive alerts in Discord, set `DISCORD_WEBHOOK_URL` in the repo root `.env` file. The
 API posts a notification after saving each newly generated remediation; a missing or

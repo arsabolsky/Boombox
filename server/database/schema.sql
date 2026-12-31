@@ -127,3 +127,16 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value JSONB NOT NULL
 );
+
+-- Original JSON request bytes from each client query report.
+CREATE TABLE IF NOT EXISTS query_reports (
+    id BIGSERIAL PRIMARY KEY,
+    client_id UUID NOT NULL REFERENCES clients(client_id) ON DELETE CASCADE,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    payload BYTEA NOT NULL,
+    triage_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (triage_status IN ('pending', 'unavailable', 'failed', 'completed'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_query_reports_client_received
+    ON query_reports(client_id, received_at DESC, id DESC);
