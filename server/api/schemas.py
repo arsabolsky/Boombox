@@ -9,7 +9,7 @@ from datetime import datetime
 from uuid import UUID
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -70,6 +70,42 @@ class Remediation(BaseModel):
 
 
 # ----- What the client sends back -----------------------------------------------
+
+
+class RemediationResult(BaseModel):
+    """The final result reported by the client that ran a delivered script."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "status": "failed",
+        "exit_code": 1,
+        "stdout": "Checking service status\nDiagnostic marker: \x00\n",
+        "stderr": "Unable to stop example service\nPermission denied\n",
+    }]})
+
+    status: Literal["succeeded", "failed"]
+    exit_code: int = Field(ge=-2147483648, le=2147483647, description="Signed 32-bit process exit code.")
+    stdout: str = Field(description="Standard output. Newlines and NUL characters are preserved.")
+    stderr: str = Field(description="Standard error. Newlines and NUL characters are preserved.")
+
+
+class RemediationResultResponse(BaseModel):
+    """The stored execution result and its original report time."""
+
+    model_config = ConfigDict(json_schema_extra={"examples": [{
+        "id": 3,
+        "execution_status": "failed",
+        "exit_code": 1,
+        "stdout": "Checking service status\nDiagnostic marker: \x00\n",
+        "stderr": "Unable to stop example service\nPermission denied\n",
+        "reported_at": "2026-12-29T15:30:00Z",
+    }]})
+
+    id: int
+    execution_status: Literal["succeeded", "failed"]
+    exit_code: int
+    stdout: str
+    stderr: str
+    reported_at: datetime
 
 
 class QueryResult(BaseModel):
@@ -157,11 +193,13 @@ class RemediationRecord(BaseModel):
     """A fix script as the dashboard sees it."""
 
     model_config = ConfigDict(json_schema_extra={"examples": [{
-        "id": 7, "event_id": 31, "title": "Kill reverse shell on ubuntu-01",
-        "summary": "bash connected to 203.0.113.7:4444 from nginx.",
-        "proposed_script": "#!/usr/bin/env bash\npkill -f 203.0.113.7\n", "severity": "high",
-        "status": "pending_review", "created_at": "2026-11-30T22:39:51Z", "reviewed_at": None,
-        "reviewed_by": None, "client_id": "6f1c2b9e-1d2a-4c3b-9a7e-2f4d5e6a7b8c", "hostname": "ubuntu-01",
+        "id": 2, "event_id": 31, "title": "Check script execution on ubuntu-01",
+        "summary": "Print a diagnostic message.",
+        "proposed_script": "#!/usr/bin/env bash\necho 'hello'\n", "severity": "low",
+        "status": "approved", "created_at": "2026-12-29T15:27:00Z", "reviewed_at": "2026-12-29T15:28:00Z",
+        "reviewed_by": "operator", "client_id": "6f1c2b9e-1d2a-4c3b-9a7e-2f4d5e6a7b8c", "hostname": "ubuntu-01",
+        "execution_status": "succeeded", "delivered_at": "2026-12-29T15:29:00Z",
+        "reported_at": "2026-12-29T15:30:00Z", "exit_code": 0, "stdout": "hello\n", "stderr": "",
     }]})
 
     id: int
@@ -170,7 +208,10 @@ class RemediationRecord(BaseModel):
     summary: str | None
     proposed_script: str | None
     severity: str | None  # low, medium, high or critical
-    status: str  # pending_review, approved, denied or executed
+    status: str = Field(description=(
+        "Review status is pending_review, approved, or denied. Legacy records can have "
+        "status executed with a null execution_status because earlier versions did not collect client results."
+    ))
     created_at: datetime | None
     reviewed_at: datetime | None
     reviewed_by: str | None
@@ -178,6 +219,12 @@ class RemediationRecord(BaseModel):
     hostname: str | None
     judge_decision: Literal["approve", "needs_review"] | None = None  # the LLM judge's verdict (AI fixes only)
     judge_reason: str | None = None
+    execution_status: Literal["delivered", "succeeded", "failed"] | None = None
+    delivered_at: datetime | None = None
+    reported_at: datetime | None = None
+    exit_code: int | None = None
+    stdout: str | None = None
+    stderr: str | None = None
 
 
 Severity = Literal["low", "medium", "high", "critical"]

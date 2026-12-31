@@ -1,22 +1,20 @@
 """Fix scripts in the database: saving new ones, handing out approved ones.
 
-A fix script goes through these statuses (the remediations table):
-
-    pending_review  ->  approved  ->  executed
-                    ->  denied
+Review status goes from pending_review to approved or denied. When an approved
+script is handed to the client, its execution status becomes delivered.
 
   - write_and_save_fix()  saves a new one as pending_review (called by /api/v1/results),
                           then asks the LLM judge about it (analysis/judge.py). With
                           auto-approve on, a fix the judge approves (and that passed the
                           automatic checks) is approved right away, by "llm-judge".
   - otherwise a person approves or denies it on the dashboard (dashboard/routes.py)
-  - approved_scripts()    hands approved ones to the client and marks them executed
+  - approved_scripts()    hands approved ones to the client and marks them delivered
                           (called by /api/v1/poll/remediations)
 
 No repeats: clients send the same results on every poll, and one attack shows up as
 several rows (a process, its children, its network connection). So each finding gets a
-key, and a finding is skipped if its key already has an open fix script (pending_review
-or approved), or if a fix for it is being written right now:
+key, and a finding is skipped if its fix is pending review, approved and awaiting
+delivery, or being written right now:
 
   - processes and connections: the attack's "family", i.e. the top flagged process you
     reach by following flagged parents up. Everything a reverse shell starts shares one
@@ -158,9 +156,8 @@ def judge(client: Client, findings: list[Finding], attack: list[dict], fix, prob
 
 
 def approved_scripts(client: Client) -> list[Remediation]:
-    """This client's approved fix scripts. Each one is handed out once, then marked executed."""
+    """Return this client's approved fix scripts and mark them delivered."""
     return [
         Remediation(id=remediation_id, script=script)
         for remediation_id, script in take_approved_remediations(client.client_id)
-        if script
     ]

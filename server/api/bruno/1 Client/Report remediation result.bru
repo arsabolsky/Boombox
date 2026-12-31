@@ -1,0 +1,35 @@
+meta {
+  name: Report remediation result
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v1/remediations/{{remediationId}}/result
+  body: json
+  auth: none
+}
+
+headers {
+  X-Client-Id: {{clientId}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "status": "succeeded",
+    "exit_code": 0,
+    "stdout": "hello\n",
+    "stderr": ""
+  }
+}
+
+docs {
+  POST /api/v1/remediations/{remediation_id}/result
+
+  Set remediationId to the id from Poll remediations. After running that script,
+  set status to succeeded or failed and send its exit_code, stdout, and stderr.
+
+  The response contains id, execution_status, exit_code, stdout, stderr, and
+  reported_at. An identical retry returns the original result and report time.
+}

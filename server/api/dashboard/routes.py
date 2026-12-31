@@ -183,6 +183,8 @@ def review(remediation_id: int, status: Literal["approved", "denied"], body: Rev
     row = review_remediation(remediation_id, status, body.reviewed_by)
     if row is None:
         current = find_remediation(remediation_id)  # 404 if it doesn't exist
+        if current["status"] == "pending_review" and status == "approved":
+            raise HTTPException(status_code=409, detail="Add a script before approving this remediation.")
         raise HTTPException(
             status_code=409,
             detail=f"Remediation {remediation_id} has already been reviewed (it is {current['status']})",
@@ -192,7 +194,7 @@ def review(remediation_id: int, status: Literal["approved", "denied"], body: Rev
 
 @router.post("/remediations/{remediation_id}/approve", response_model=ReviewResult)
 def approve(body: Review, remediation_id: int = RemediationId):
-    """Approve a fix script. The client gets it on its next poll and runs it once."""
+    """Approve a nonempty script for pickup on the endpoint’s next poll."""
     return review(remediation_id, "approved", body)
 
 

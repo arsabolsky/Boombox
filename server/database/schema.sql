@@ -112,7 +112,7 @@ CREATE INDEX idx_client_queries_client
 
 
 -- ============================================
--- LLM JUDGE AND AUTO-APPROVE (added on the 301R branch)
+-- REMEDIATION METADATA AND SETTINGS
 -- (AI costs are NOT in this database: see server/api/usage.py, ~/.boombox/ai-costs.db)
 -- ============================================
 -- The API also runs these at startup (storage/database.py, ensure_schema), so a
@@ -121,6 +121,15 @@ CREATE INDEX idx_client_queries_client
 -- What the LLM judge said about each AI-written fix script.
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_decision TEXT;  -- approve / needs_review
 ALTER TABLE remediations ADD COLUMN IF NOT EXISTS judge_reason TEXT;
+
+-- Delivery and execution results are tracked separately from review status.
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_status TEXT
+    CHECK (execution_status IN ('delivered', 'succeeded', 'failed'));
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS reported_at TIMESTAMPTZ;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_exit_code INTEGER;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_stdout TEXT;
+ALTER TABLE remediations ADD COLUMN IF NOT EXISTS execution_stderr TEXT;
 
 -- Dashboard settings, one row per setting. Right now just {"auto_approve": true/false}.
 CREATE TABLE IF NOT EXISTS settings (
