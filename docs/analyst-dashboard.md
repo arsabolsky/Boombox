@@ -3,8 +3,7 @@
 ## Demo Mode
 
 Add `?demo=1` before the hash route to open a populated demo, for example
-`/?demo=1#/dashboard`. It includes fictional devices, alerts, query reports,
-remediation outcomes, and AI costs. You can try review decisions, device settings,
+`/?demo=1#/dashboard`. It includes fictional devices, alerts, remediation outcomes, and AI costs. Query history and change comparisons use the live dashboard. You can try review decisions, device settings,
 and query edits in the browser. Those changes stay in the tab and reset when you
 reload the page.
 
@@ -33,19 +32,25 @@ events, so routine contacts do not appear as separate rows.
 - **Fix History** shows decisions and run status across devices. Open a fix and
   choose **View Device Activity** to see its latest recorded step in context. A fix
   marked **Not Queued** was never made available for the client to pick up.
-- **Activity** shows live remediation records when the API provides them. Query
-  reports and observed changes currently use Demo Mode fixtures. Use separate
-  query evidence to verify whether a successful script resolved the issue.
+- **Activity** shows live query reports, observed changes, and remediation events for the
+  selected device. Use the Query filter to find reports and changes for one query. Open
+  a change to compare the two recorded results. Use query evidence to verify whether a
+  successful script resolved the issue.
 
-## Connecting real data
+## Tracking live query changes
 
-- Query history needs a device-scoped, paginated report list and a report detail read
-  under operator access. Fetch the full payload only when someone opens a report.
-- Change detection needs comparable successful reports for the same device and query.
-  Verify query revision where available and show uncertainty where comparison is unsafe.
-- Remediation uses the optional execution fields from the existing list and detail
-  contract. Endpoint clients need to submit results before actual runs can appear.
-  An exit code describes a run outcome. A separate observation verifies whether the issue cleared.
+Client Settings lets you turn on **Track Result Changes** for a query. New custom
+queries track changes by default. The first successful report after a query edit
+becomes a new baseline. Failed queries do not replace the last successful baseline.
+
+Enter **Match Rows by Column** to identify the same row across reports, such as
+`path` for a file query. If the column is blank, missing, or duplicated, Boombox
+compares the full rows and shows additions and removals. Reordering identical rows
+does not create a change. This comparison runs independently of AI triage.
+
+Earlier stored reports can be opened in Activity. Change tracking starts when the updated
+server receives a query report with a known query revision. For live remediation outcomes,
+the endpoint client also needs to submit its run result.
 
 Design references include [Defender device timelines](https://learn.microsoft.com/en-us/defender-endpoint/investigate-machines),
 [Defender Action Center](https://learn.microsoft.com/en-us/defender-endpoint/auto-investigation-action-center),

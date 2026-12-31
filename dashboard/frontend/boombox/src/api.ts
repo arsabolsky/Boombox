@@ -1,5 +1,5 @@
 import { demo } from './demoData'
-import type { ClientQuery, DefaultQuery, Endpoint, NewRemediation, Remediation, UsageSummary } from './types'
+import type { ClientQuery, DefaultQuery, Endpoint, NewRemediation, QueryHistory, QueryReport, Remediation, UsageSummary } from './types'
 
 const BASE = '/api/v1'
 
@@ -58,20 +58,12 @@ export async function checkHealth(): Promise<number | null> {
 }
 
 export async function loadInventory() {
-  if (!forceDemo) {
-    try {
-      const [items, endpoints] = await Promise.all([
-        tryFetch<Remediation[]>(`${BASE}/remediations`),
-        tryFetch<Endpoint[]>(`${BASE}/endpoints`),
-      ])
-      state.usingMock = false
-      return { items, endpoints }
-    } catch {
-      // Treat the inventory as a unit so real and sample records cannot mix.
-    }
-  }
-  state.usingMock = true
-  return demo.inventory()
+  if (forceDemo) return demo.inventory()
+  const [items, endpoints] = await Promise.all([
+    tryFetch<Remediation[]>(`${BASE}/remediations`),
+    tryFetch<Endpoint[]>(`${BASE}/endpoints`),
+  ])
+  return { items, endpoints }
 }
 
 async function review(
@@ -141,11 +133,12 @@ export async function createClientQuery(
   sql: string,
   source: 'default' | 'custom',
   enabled = true,
+  changeOptions?: { track_changes: boolean; comparison_keys: string[] },
 ) {
   if (state.usingMock) return demo.addQuery(clientId, name, sql, source)
   return tryFetch<{ query_id: number }>(`${BASE}/client-queries`, {
     method: 'POST',
-    body: JSON.stringify({ client_id: clientId, query_name: name, query_configuration: { query: sql, source }, enabled }),
+    body: JSON.stringify({ client_id: clientId, query_name: name, query_configuration: { query: sql, source, ...changeOptions }, enabled }),
   })
 }
 
@@ -175,6 +168,7 @@ export async function updateClientQuery(
   sql: string,
   enabled: boolean,
   name: string = q.query_name,
+  changeOptions?: { track_changes: boolean; comparison_keys: string[] },
 ): Promise<ClientQuery> {
   if (state.usingMock) return demo.updateQuery(q.query_id, name, sql, enabled)
   const edited = sql !== (q.query_configuration.query ?? '') || name !== q.query_name
@@ -182,7 +176,7 @@ export async function updateClientQuery(
   return tryFetch<ClientQuery>(`${BASE}/client-queries/${q.query_id}`, {
     method: 'PUT',
     body: JSON.stringify({
-      query_configuration: { ...q.query_configuration, query: sql, source },
+      query_configuration: { ...q.query_configuration, query: sql, source, ...changeOptions },
       enabled,
       ...(name !== q.query_name ? { query_name: name } : {}),
     }),
@@ -272,4 +266,13 @@ export async function savePlatformSettings(changes: Record<string, string>, key:
     headers: { 'Content-Type': 'application/json', 'X-Settings-Key': key },
     body: JSON.stringify(changes),
   })
+}
+
+export function getQueryHistory(clientId: string, before?: number) {
+  const query = before == null ? '' : `?before=${before}`
+  return tryFetch<QueryHistory>(`${BASE}/clients/${clientId}/query-history${query}`, { cache: 'no-store' })
+}
+
+export function getQueryReport(clientId: string, reportId: number) {
+  return tryFetch<QueryReport>(`${BASE}/clients/${clientId}/query-reports/${reportId}`, { cache: 'no-store' })
 }
